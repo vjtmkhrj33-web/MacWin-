@@ -28,7 +28,18 @@ A lightweight macOS-inspired **Floating Dock**, **Top Menu Bar**, and **Desktop 
     9. **Storage Drives**
     10. **Event Countdown**
 
-## Build & Run
+## Install (Recommended)
+
+Run the per-user Windows installer (no admin rights required; registers MacWin in **Start Menu**, **Desktop**, and **Uninstall or change a program**):
+
+```powershell
+powershell -ExecutionPolicy Bypass -File .\install.ps1
+```
+
+To uninstall cleanly (restores the Windows taskbar automatically):
+- Uninstall **MacWin** from Windows **Settings → Apps** or **Control Panel → Uninstall or change a program**.
+
+## Build & Run (Portable)
 
 ```powershell
 dotnet publish MacWin.csproj -c Release -r win-x64 --self-contained true -o publish
