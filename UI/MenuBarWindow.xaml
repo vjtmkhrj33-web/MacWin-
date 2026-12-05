@@ -1,0 +1,84 @@
+<Window x:Class="MacWin.UI.MenuBarWindow"
+        xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        WindowStyle="None"
+        AllowsTransparency="True"
+        Background="Transparent"
+        Topmost="True"
+        ShowInTaskbar="False"
+        ResizeMode="NoResize"
+        Height="30">
+    <Border x:Name="BarRoot" BorderThickness="0,0,0,1" Padding="14,0">
+        <Grid>
+            <Grid.ColumnDefinitions>
+                <ColumnDefinition Width="*"/>
+                <ColumnDefinition Width="Auto"/>
+            </Grid.ColumnDefinitions>
+
+            <!-- Left: MacWin Menu + Active App + Quick Menus -->
+            <StackPanel Grid.Column="0" Orientation="Horizontal" VerticalAlignment="Center">
+                <Button x:Name="AppleMenuBtn"
+                        Content="⌘"
+                        FontSize="15"
+                        FontWeight="Bold"
+                        Padding="8,2"
+                        Background="Transparent"
+                        BorderThickness="0"
+                        Cursor="Hand"
+                        Click="AppleMenuBtn_Click"/>
+
+                <TextBlock x:Name="ActiveAppText"
+                           Text="Finder"
+                           FontSize="13"
+                           FontWeight="Bold"
+                           Margin="10,0,14,0"
+                           VerticalAlignment="Center"/>
+
+                <Button Content="Window" Style="{DynamicResource MenuBarBtn}" Click="WindowMenuBtn_Click"/>
+                <Button Content="Go" Style="{DynamicResource MenuBarBtn}" Click="GoMenuBtn_Click"/>
+                <Button Content="Widgets" Style="{DynamicResource MenuBarBtn}" Click="WidgetsBtn_Click"/>
+            </StackPanel>
+
+            <!-- Right: Interactive Status Tray + Control Center + Clock -->
+            <StackPanel Grid.Column="1" Orientation="Horizontal" VerticalAlignment="Center">
+                <Button x:Name="NetSpeedBtn"
+                        Content="↓ 0 KB/s"
+                        FontSize="11.5"
+                        Padding="6,2"
+                        Margin="0,0,6,0"
+                        Background="Transparent"
+                        BorderThickness="0"
+                        Cursor="Hand"
+                        ToolTip="Network &amp; Wi-Fi Options"
+                        Click="NetSpeedBtn_Click"/>
+
+                <Button x:Name="BatteryBtn"
+                        Content="🔋 100%"
+                        FontSize="12"
+                        Padding="6,2"
+                        Margin="0,0,4,0"
+                        Background="Transparent"
+                        BorderThickness="0"
+                        Cursor="Hand"
+                        ToolTip="Battery &amp; Power Options"
+                        Click="BatteryBtn_Click"/>
+
+                <Button x:Name="WifiBtn" Content="📶" FontSize="12" Padding="5,2" Background="Transparent" BorderThickness="0" Cursor="Hand" ToolTip="Wi-Fi &amp; Quick Settings" Click="WifiBtn_Click"/>
+                <Button x:Name="VolBtn" Content="🔊" FontSize="12" Padding="5,2" Background="Transparent" BorderThickness="0" Cursor="Hand" ToolTip="Volume &amp; Sound Options" Click="VolBtn_Click"/>
+                <Button x:Name="ControlCenterBtn" Content="🎛" FontSize="12" Padding="5,2" Background="Transparent" BorderThickness="0" Cursor="Hand" ToolTip="Control Center" Click="ControlCenterBtn_Click"/>
+                <Button Content="🔍" FontSize="12" Padding="5,2" Margin="0,0,4,0" Background="Transparent" BorderThickness="0" Cursor="Hand" ToolTip="Search" Click="SearchBtn_Click"/>
+
+                <Button x:Name="ClockBtn"
+                        Content="Fri Dec 4  11:52 AM"
+                        FontSize="12.5"
+                        FontWeight="SemiBold"
+                        Padding="6,2"
+                        Background="Transparent"
+                        BorderThickness="0"
+                        Cursor="Hand"
+                        ToolTip="Date, Time &amp; Calendar"
+                        Click="ClockBtn_Click"/>
+            </StackPanel>
+        </Grid>
+    </Border>
+</Window>

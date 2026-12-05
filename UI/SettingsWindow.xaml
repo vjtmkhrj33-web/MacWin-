@@ -1,0 +1,138 @@
+<Window x:Class="MacWin.UI.SettingsWindow"
+        xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        Title="MacWin Settings"
+        Width="700"
+        Height="620"
+        WindowStartupLocation="CenterScreen"
+        Background="#FF1C1C22"
+        Foreground="White"
+        ResizeMode="CanMinimize">
+    <Grid Margin="20">
+        <Grid.RowDefinitions>
+            <RowDefinition Height="Auto"/>
+            <RowDefinition Height="*"/>
+            <RowDefinition Height="Auto"/>
+        </Grid.RowDefinitions>
+
+        <StackPanel Grid.Row="0" Margin="0,0,0,12">
+            <TextBlock Text="MacWin System Settings" FontSize="22" FontWeight="Bold"/>
+            <TextBlock Text="Customize your Dock, Favorite Apps, Menu Bar, and Desktop Widgets." FontSize="12.5" Foreground="#FFA1A1AA" Margin="0,2,0,0"/>
+        </StackPanel>
+
+        <TabControl x:Name="MainTabs" Grid.Row="1" Background="#FF24242C" BorderBrush="#33FFFFFF" Foreground="White">
+            <!-- General & Taskbar -->
+            <TabItem Header="General">
+                <StackPanel Margin="16">
+                    <TextBlock Text="Appearance" FontSize="14" FontWeight="SemiBold" Margin="0,0,0,8"/>
+                    <StackPanel Orientation="Horizontal" Margin="0,0,0,14">
+                        <TextBlock Text="Theme:" VerticalAlignment="Center" Width="130"/>
+                        <ComboBox x:Name="ThemeCombo" Width="180" SelectionChanged="ThemeCombo_SelectionChanged">
+                            <ComboBoxItem Content="DarkGlass" Tag="DarkGlass"/>
+                            <ComboBoxItem Content="Midnight" Tag="Midnight"/>
+                            <ComboBoxItem Content="LightGlass" Tag="LightGlass"/>
+                        </ComboBox>
+                    </StackPanel>
+
+                    <TextBlock Text="Windows Taskbar &amp; Startup" FontSize="14" FontWeight="SemiBold" Margin="0,4,0,8"/>
+                    <CheckBox x:Name="HideTaskbarCheck" Content="Hide default Windows Taskbar (auto-restores when MacWin exits)" Foreground="White" Margin="0,0,0,8" Checked="HideTaskbar_Changed" Unchecked="HideTaskbar_Changed"/>
+                    <CheckBox x:Name="StartupCheck" Content="Launch MacWin automatically when Windows starts" Foreground="White" Margin="0,0,0,14" Checked="Startup_Changed" Unchecked="Startup_Changed"/>
+
+                    <Button Content="Restore Windows Taskbar Now" Width="210" HorizontalAlignment="Left" Padding="12,7" Background="#FF0A84FF" Foreground="White" BorderThickness="0" Cursor="Hand" Click="RestoreTaskbar_Click"/>
+                </StackPanel>
+            </TabItem>
+
+            <!-- Favorite Apps -->
+            <TabItem Header="Favorite Apps">
+                <Grid Margin="14">
+                    <Grid.ColumnDefinitions>
+                        <ColumnDefinition Width="*"/>
+                        <ColumnDefinition Width="16"/>
+                        <ColumnDefinition Width="*"/>
+                    </Grid.ColumnDefinitions>
+
+                    <!-- Left: Pinned Dock Apps -->
+                    <DockPanel Grid.Column="0">
+                        <TextBlock DockPanel.Dock="Top" Text="Pinned in Dock (Order)" FontSize="13.5" FontWeight="SemiBold" Margin="0,0,0,8"/>
+                        <StackPanel DockPanel.Dock="Bottom" Orientation="Horizontal" Margin="0,8,0,0">
+                            <Button Content="Browse .exe / .lnk..." Padding="10,6" Margin="0,0,8,0" Background="#FF0A84FF" Foreground="White" BorderThickness="0" Cursor="Hand" Click="BrowseApp_Click"/>
+                            <Button Content="+ Separator" Padding="10,6" Background="#FF3A3A44" Foreground="White" BorderThickness="0" Cursor="Hand" Click="AddSeparator_Click"/>
+                        </StackPanel>
+                        <ScrollViewer VerticalScrollBarVisibility="Auto">
+                            <StackPanel x:Name="PinnedAppsPanel"/>
+                        </ScrollViewer>
+                    </DockPanel>
+
+                    <!-- Right: Installed Start Menu Apps -->
+                    <DockPanel Grid.Column="2">
+                        <TextBlock DockPanel.Dock="Top" Text="Add from Installed Apps" FontSize="13.5" FontWeight="SemiBold" Margin="0,0,0,6"/>
+                        <TextBox x:Name="AppSearchBox" DockPanel.Dock="Top" Padding="6,4" Margin="0,0,0,8" Background="#FF16161A" Foreground="White" BorderBrush="#44FFFFFF" TextChanged="AppSearchBox_TextChanged"/>
+                        <ScrollViewer VerticalScrollBarVisibility="Auto">
+                            <StackPanel x:Name="InstalledAppsPanel"/>
+                        </ScrollViewer>
+                    </DockPanel>
+                </Grid>
+            </TabItem>
+
+            <!-- Dock -->
+            <TabItem Header="Dock">
+                <StackPanel Margin="16">
+                    <CheckBox x:Name="ShowDockCheck" Content="Show Floating Dock" Foreground="White" Margin="0,0,0,12" Checked="DockSetting_Changed" Unchecked="DockSetting_Changed"/>
+                    <CheckBox x:Name="AutoHideDockCheck" Content="Auto-hide Dock when mouse moves away" Foreground="White" Margin="0,0,0,16" Checked="DockSetting_Changed" Unchecked="DockSetting_Changed"/>
+
+                    <TextBlock x:Name="IconSizeLabel" Text="Icon Size: 46 px" Margin="0,0,0,4"/>
+                    <Slider x:Name="IconSizeSlider" Minimum="32" Maximum="68" TickFrequency="2" IsSnapToTickEnabled="True" Margin="0,0,0,14" ValueChanged="DockSlider_Changed"/>
+
+                    <TextBlock x:Name="MagLabel" Text="Hover Magnification: 1.55x" Margin="0,0,0,4"/>
+                    <Slider x:Name="MagSlider" Minimum="1.0" Maximum="2.0" TickFrequency="0.05" IsSnapToTickEnabled="True" Margin="0,0,0,14" ValueChanged="DockSlider_Changed"/>
+
+                    <TextBlock x:Name="MarginLabel" Text="Distance from Bottom / Taskbar: 10 px" Margin="0,0,0,4"/>
+                    <Slider x:Name="MarginSlider" Minimum="0" Maximum="80" TickFrequency="2" IsSnapToTickEnabled="True" Margin="0,0,0,14" ValueChanged="DockSlider_Changed"/>
+
+                    <TextBlock Text="Tip: Unpinned running apps automatically appear in the Dock while open. Right-click any running app to Keep in Dock, or use the Favorite Apps tab." Foreground="#FFA1A1AA" TextWrapping="Wrap" Margin="0,8,0,0"/>
+                </StackPanel>
+            </TabItem>
+
+            <!-- Menu Bar -->
+            <TabItem Header="Menu Bar">
+                <StackPanel Margin="16">
+                    <CheckBox x:Name="ShowMenuBarCheck" Content="Show Top Menu Bar" Foreground="White" Margin="0,0,0,10" Checked="MenuBar_Changed" Unchecked="MenuBar_Changed"/>
+                    <CheckBox x:Name="ReserveSpaceCheck" Content="Reserve top screen space (maximized windows sit below Menu Bar)" Foreground="White" Margin="0,0,0,10" Checked="MenuBar_Changed" Unchecked="MenuBar_Changed"/>
+                    <CheckBox x:Name="ShowNetCheck" Content="Show live Network Speed (↓ / ↑)" Foreground="White" Margin="0,0,0,10" Checked="MenuBar_Changed" Unchecked="MenuBar_Changed"/>
+                    <CheckBox x:Name="ShowBatteryCheck" Content="Show Battery percentage" Foreground="White" Margin="0,0,0,10" Checked="MenuBar_Changed" Unchecked="MenuBar_Changed"/>
+                </StackPanel>
+            </TabItem>
+
+            <!-- Desktop Widgets -->
+            <TabItem Header="Desktop Widgets">
+                <ScrollViewer VerticalScrollBarVisibility="Auto">
+                    <StackPanel Margin="16">
+                        <CheckBox x:Name="LockWidgetsCheck" Content="Lock widget positions (prevent accidental dragging)" Foreground="White" Margin="0,0,0,12" Checked="LockWidgets_Changed" Unchecked="LockWidgets_Changed"/>
+
+                        <StackPanel Orientation="Horizontal" Margin="0,0,0,10">
+                            <TextBlock Text="Weather City:" VerticalAlignment="Center" Width="110"/>
+                            <TextBox x:Name="CityBox" Width="170" Padding="6,4" Background="#FF16161A" Foreground="White" BorderBrush="#44FFFFFF"/>
+                            <Button Content="Apply" Margin="8,0,0,0" Padding="12,4" Background="#FF0A84FF" Foreground="White" BorderThickness="0" Cursor="Hand" Click="ApplyCity_Click"/>
+                        </StackPanel>
+
+                        <StackPanel Orientation="Horizontal" Margin="0,0,0,14">
+                            <TextBlock Text="Countdown:" VerticalAlignment="Center" Width="110"/>
+                            <TextBox x:Name="CountdownTitleBox" Width="120" Padding="6,4" Background="#FF16161A" Foreground="White" BorderBrush="#44FFFFFF" ToolTip="Event Name"/>
+                            <TextBox x:Name="CountdownDateBox" Width="100" Margin="6,0,0,0" Padding="6,4" Background="#FF16161A" Foreground="White" BorderBrush="#44FFFFFF" ToolTip="YYYY-MM-DD"/>
+                            <Button Content="Save" Margin="8,0,0,0" Padding="12,4" Background="#FF0A84FF" Foreground="White" BorderThickness="0" Cursor="Hand" Click="ApplyCountdown_Click"/>
+                        </StackPanel>
+
+                        <TextBlock Text="Customize Widgets (Enable, Shape &amp; Size)" FontSize="14" FontWeight="SemiBold" Margin="0,0,0,8"/>
+                        <TextBlock Text="Tip: You can also right-click any widget on your desktop to change its Shape or Size." FontSize="11.5" Foreground="#FFA1A1AA" Margin="0,0,0,8"/>
+                        <StackPanel x:Name="WidgetsConfigPanel"/>
+                    </StackPanel>
+                </ScrollViewer>
+            </TabItem>
+        </TabControl>
+
+        <StackPanel Grid.Row="2" Orientation="Horizontal" HorizontalAlignment="Right" Margin="0,12,0,0">
+            <Button Content="Quit MacWin" Padding="14,7" Margin="0,0,10,0" Background="#FF3A3A44" Foreground="White" BorderThickness="0" Cursor="Hand" Click="Quit_Click"/>
+            <Button Content="Done" Padding="18,7" Background="#FF0A84FF" Foreground="White" BorderThickness="0" FontWeight="SemiBold" Cursor="Hand" Click="Done_Click"/>
+        </StackPanel>
+    </Grid>
+</Window>
