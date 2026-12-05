@@ -78,7 +78,7 @@
             <TabItem Header="Dock">
                 <StackPanel Margin="16">
                     <CheckBox x:Name="ShowDockCheck" Content="Show Floating Dock" Foreground="White" Margin="0,0,0,12" Checked="DockSetting_Changed" Unchecked="DockSetting_Changed"/>
-                    <CheckBox x:Name="AutoHideDockCheck" Content="Auto-hide Dock when mouse moves away" Foreground="White" Margin="0,0,0,16" Checked="DockSetting_Changed" Unchecked="DockSetting_Changed"/>
+                    <CheckBox x:Name="AutoHideDockCheck" Content="Auto-hide Dock when working in a window (hover bottom edge to show)" Foreground="White" Margin="0,0,0,16" Checked="DockSetting_Changed" Unchecked="DockSetting_Changed"/>
 
                     <TextBlock x:Name="IconSizeLabel" Text="Icon Size: 46 px" Margin="0,0,0,4"/>
                     <Slider x:Name="IconSizeSlider" Minimum="32" Maximum="68" TickFrequency="2" IsSnapToTickEnabled="True" Margin="0,0,0,14" ValueChanged="DockSlider_Changed"/>

@@ -44,7 +44,7 @@ public class AppConfig
     public bool ShowDock { get; set; } = true;
     public double DockIconSize { get; set; } = 46;
     public double DockMagnification { get; set; } = 1.55;
-    public bool DockAutoHide { get; set; } = false;
+    public bool DockAutoHide { get; set; } = true;
     public double DockBottomMargin { get; set; } = 10;
     public List<PinnedAppConfig> PinnedApps { get; set; } = GetDefaultPinnedApps();
 

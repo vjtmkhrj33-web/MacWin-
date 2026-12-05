@@ -24,6 +24,7 @@ public partial class DockWindow : Window
     private readonly Action _openSettings;
     private readonly List<DockItemView> _itemViews = new();
     private readonly DispatcherTimer _refreshTimer;
+    private readonly DispatcherTimer _autoHideTimer;
     private readonly DispatcherTimer _animTimer;
     private double _mouseX = -1;
     private bool _isHovered;
@@ -63,9 +64,12 @@ public partial class DockWindow : Window
         _refreshTimer.Tick += (_, _) =>
         {
             if (!_isHovered) RebuildDockItems();
-            HandleAutoHide();
         };
         _refreshTimer.Start();
+
+        _autoHideTimer = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(150) };
+        _autoHideTimer.Tick += (_, _) => HandleAutoHide();
+        _autoHideTimer.Start();
 
         _animTimer = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(16) };
         _animTimer.Tick += (_, _) => AnimateIcons();
@@ -480,6 +484,32 @@ public partial class DockWindow : Window
         Top = targetTop;
     }
 
+    private bool IsAnyWindowOverlappingDock()
+    {
+        double screenH = SystemParameters.PrimaryScreenHeight;
+        double dockTop = screenH - ActualHeight - AppConfig.Current.DockBottomMargin;
+        double dockLeft = Left;
+        double dockRight = Left + ActualWidth;
+
+        var source = PresentationSource.FromVisual(this);
+        double dpiX = source?.CompositionTarget?.TransformToDevice.M11 ?? 1.0;
+        double dpiY = source?.CompositionTarget?.TransformToDevice.M22 ?? 1.0;
+
+        foreach (var w in _tracker.GetRunningWindows())
+        {
+            if (Win32Interop.IsIconic(w.Hwnd)) continue;
+            if (!Win32Interop.GetWindowRect(w.Hwnd, out var rc)) continue;
+
+            double wLeft = rc.Left / dpiX;
+            double wRight = rc.Right / dpiX;
+            double wBottom = rc.Bottom / dpiY;
+
+            if (wBottom > dockTop + 4 && wRight > dockLeft && wLeft < dockRight)
+                return true;
+        }
+        return false;
+    }
+
     private void HandleAutoHide()
     {
         if (!AppConfig.Current.DockAutoHide)
@@ -487,6 +517,7 @@ public partial class DockWindow : Window
             if (_isHiddenByAutoHide)
             {
                 _isHiddenByAutoHide = false;
+                Opacity = 1;
                 CenterOnScreen();
             }
             return;
@@ -494,16 +525,24 @@ public partial class DockWindow : Window
 
         if (Win32Interop.GetCursorPos(out var pt))
         {
+            var source = PresentationSource.FromVisual(this);
+            double dpiY = source?.CompositionTarget?.TransformToDevice.M22 ?? 1.0;
+            double cursorY = pt.Y / dpiY;
             double screenH = SystemParameters.PrimaryScreenHeight;
-            bool nearBottom = pt.Y >= screenH - 12 || _isHovered;
-            if (_isHiddenByAutoHide && nearBottom)
+
+            bool nearBottom = cursorY >= screenH - 10 || _isHovered;
+            bool shouldHide = !nearBottom && IsAnyWindowOverlappingDock();
+
+            if (_isHiddenByAutoHide && !shouldHide)
             {
                 _isHiddenByAutoHide = false;
+                Opacity = 1;
                 CenterOnScreen();
             }
-            else if (!_isHiddenByAutoHide && !nearBottom)
+            else if (!_isHiddenByAutoHide && shouldHide)
             {
                 _isHiddenByAutoHide = true;
+                Opacity = 0;
                 CenterOnScreen();
             }
         }
