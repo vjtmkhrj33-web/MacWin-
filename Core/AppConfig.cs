@@ -27,6 +27,15 @@ public class TodoItemConfig
     public bool Done { get; set; }
 }
 
+public class LocalCalendarEventConfig
+{
+    public string Id { get; set; } = Guid.NewGuid().ToString("N");
+    public string Title { get; set; } = "";
+    public DateTime StartLocal { get; set; }
+    public DateTime EndLocal { get; set; }
+    public bool IsAllDay { get; set; }
+}
+
 public class AppConfig
 {
     private static readonly string ConfigDir = Path.Combine(
@@ -59,6 +68,7 @@ public class AppConfig
     public string WeatherCity { get; set; } = "Auto";
     public string HolidayCountryCode { get; set; } = "IN";
     public List<string> GoogleCalendarIcsUrls { get; set; } = new();
+    public List<LocalCalendarEventConfig> LocalEvents { get; set; } = new();
     public Dictionary<string, WidgetPlacement> Widgets { get; set; } = GetDefaultWidgets();
 
     // Notes, Todos & Countdown

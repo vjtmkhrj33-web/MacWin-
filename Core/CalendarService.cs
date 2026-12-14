@@ -51,9 +51,27 @@ public class CalendarService
             catch { }
         }
 
-        // 3. Build UpcomingEvents (today through +7 days)
+        // 3. Merge user's local scheduled events
+        foreach (var le in AppConfig.Current.LocalEvents)
+        {
+            var key = le.StartLocal.Date;
+            if (!snap.EventsByDate.TryGetValue(key, out var list))
+            {
+                list = new List<CalendarEventItem>();
+                snap.EventsByDate[key] = list;
+            }
+            list.Add(new CalendarEventItem
+            {
+                Title = le.Title,
+                StartLocal = le.StartLocal,
+                EndLocal = le.EndLocal,
+                IsAllDay = le.IsAllDay
+            });
+        }
+
+        // 4. Build UpcomingEvents (today through +14 days)
         DateTime today = DateTime.Now.Date;
-        DateTime horizon = today.AddDays(7);
+        DateTime horizon = today.AddDays(14);
 
         var allUpcoming = new List<CalendarEventItem>();
         foreach (var kv in snap.EventsByDate)

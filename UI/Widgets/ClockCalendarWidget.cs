@@ -1,3 +1,4 @@
+using System.Diagnostics;
 using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Controls.Primitives;
@@ -7,6 +8,7 @@ using System.Windows.Threading;
 using MacWin.Core;
 using Brushes = System.Windows.Media.Brushes;
 using Button = System.Windows.Controls.Button;
+using TextBox = System.Windows.Controls.TextBox;
 
 namespace MacWin.UI.Widgets;
 
@@ -17,14 +19,18 @@ public class ClockCalendarWidget : DesktopWidgetWindow
     private readonly TextBlock _dateText;
     private readonly TextBlock _monthText;
     private readonly Button _refreshBtn;
+    private readonly Button _prevMonthBtn;
+    private readonly Button _nextMonthBtn;
+    private readonly Button _todayBtn;
     private readonly UniformGrid _calGrid;
     private readonly StackPanel _agendaPanel;
     private CalendarAgendaSnapshot _agenda = new();
+    private DateTime _viewMonth = new(DateTime.Now.Year, DateTime.Now.Month, 1);
     private DateTime? _selectedDate;
     private int _lastDay = -1;
 
     public ClockCalendarWidget(CalendarService calendarService, Action openSettings, Action<string> onHide)
-        : base("ClockCalendar", 268, 326, openSettings, onHide)
+        : base("ClockCalendar", 280, 356, openSettings, onHide)
     {
         _calendarService = calendarService;
 
@@ -39,32 +45,49 @@ public class ClockCalendarWidget : DesktopWidgetWindow
         topRow.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
         topRow.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
 
-        _timeText = new TextBlock { FontSize = 28, FontWeight = FontWeights.Bold };
-        _refreshBtn = new Button
-        {
-            Content = "↻",
-            FontSize = 13,
-            Padding = new Thickness(6, 1, 6, 1),
-            Background = Brushes.Transparent,
-            BorderThickness = new Thickness(0),
-            Cursor = System.Windows.Input.Cursors.Hand,
-            VerticalAlignment = VerticalAlignment.Top,
-            ToolTip = "Sync Google Calendar & Holidays"
-        };
-        _refreshBtn.Click += async (_, _) => await RefreshAgendaAsync();
+        _timeText = new TextBlock { FontSize = 27, FontWeight = FontWeights.Bold };
+        _refreshBtn = MakeNavBtn("↻", "Sync Calendar & Holidays", async () => await RefreshAgendaAsync());
 
         Grid.SetColumn(_timeText, 0);
         Grid.SetColumn(_refreshBtn, 1);
         topRow.Children.Add(_timeText);
         topRow.Children.Add(_refreshBtn);
 
-        _dateText = new TextBlock { FontSize = 12, Margin = new Thickness(0, -2, 0, 0) };
-        _monthText = new TextBlock { FontSize = 11, FontWeight = FontWeights.SemiBold, Margin = new Thickness(0, 6, 0, 2) };
+        _dateText = new TextBlock { FontSize = 12, Margin = new Thickness(0, -2, 0, 4) };
+
+        // Month navigation row: < DECEMBER 2026 > Today
+        var monthRow = new Grid { Margin = new Thickness(0, 4, 0, 2) };
+        monthRow.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+        monthRow.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+        monthRow.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+        monthRow.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+
+        _monthText = new TextBlock { FontSize = 11.5, FontWeight = FontWeights.Bold, VerticalAlignment = VerticalAlignment.Center };
+        _prevMonthBtn = MakeNavBtn("◀", "Previous Month", () => { _viewMonth = _viewMonth.AddMonths(-1); RefreshClockAndGrid(true); });
+        _nextMonthBtn = MakeNavBtn("▶", "Next Month", () => { _viewMonth = _viewMonth.AddMonths(1); RefreshClockAndGrid(true); });
+        _todayBtn = MakeNavBtn("Today", "Jump to Today", () =>
+        {
+            _viewMonth = new DateTime(DateTime.Now.Year, DateTime.Now.Month, 1);
+            _selectedDate = DateTime.Now.Date;
+            RefreshClockAndGrid(true);
+            RebuildAgenda();
+        });
+        _todayBtn.FontSize = 10.5;
+
+        Grid.SetColumn(_monthText, 0);
+        Grid.SetColumn(_prevMonthBtn, 1);
+        Grid.SetColumn(_todayBtn, 2);
+        Grid.SetColumn(_nextMonthBtn, 3);
+        monthRow.Children.Add(_monthText);
+        monthRow.Children.Add(_prevMonthBtn);
+        monthRow.Children.Add(_todayBtn);
+        monthRow.Children.Add(_nextMonthBtn);
+
         header.Children.Add(topRow);
         header.Children.Add(_dateText);
-        header.Children.Add(_monthText);
+        header.Children.Add(monthRow);
 
-        _calGrid = new UniformGrid { Columns = 7, Rows = 7, Height = 128 };
+        _calGrid = new UniformGrid { Columns = 7, Rows = 7, Height = 136 };
 
         _agendaPanel = new StackPanel { Orientation = System.Windows.Controls.Orientation.Vertical, Margin = new Thickness(0, 8, 0, 0) };
         var agendaScroll = new ScrollViewer { VerticalScrollBarVisibility = ScrollBarVisibility.Auto, Content = _agendaPanel };
@@ -90,6 +113,23 @@ public class ClockCalendarWidget : DesktopWidgetWindow
         Loaded += async (_, _) => await RefreshAgendaAsync();
     }
 
+    private static Button MakeNavBtn(string text, string tooltip, Action onClick)
+    {
+        var btn = new Button
+        {
+            Content = text,
+            FontSize = 12,
+            Padding = new Thickness(5, 1, 5, 1),
+            Background = Brushes.Transparent,
+            BorderThickness = new Thickness(0),
+            Cursor = System.Windows.Input.Cursors.Hand,
+            VerticalAlignment = VerticalAlignment.Center,
+            ToolTip = tooltip
+        };
+        btn.Click += (_, e) => { e.Handled = true; onClick(); };
+        return btn;
+    }
+
     public override void ApplyTheme()
     {
         base.ApplyTheme();
@@ -98,6 +138,9 @@ public class ClockCalendarWidget : DesktopWidgetWindow
         _dateText.Foreground = p.TextSecondary;
         _monthText.Foreground = p.AccentBrush;
         _refreshBtn.Foreground = p.TextSecondary;
+        _prevMonthBtn.Foreground = p.TextSecondary;
+        _nextMonthBtn.Foreground = p.TextSecondary;
+        _todayBtn.Foreground = p.TextSecondary;
         RefreshClockAndGrid(forceGrid: true);
         RebuildAgenda();
     }
@@ -120,7 +163,7 @@ public class ClockCalendarWidget : DesktopWidgetWindow
         if (!forceGrid && _lastDay == now.Day) return;
         _lastDay = now.Day;
 
-        _monthText.Text = now.ToString("MMMM yyyy").ToUpperInvariant();
+        _monthText.Text = _viewMonth.ToString("MMMM yyyy").ToUpperInvariant();
         _calGrid.Children.Clear();
 
         var p = ThemeManager.Current;
@@ -138,17 +181,16 @@ public class ClockCalendarWidget : DesktopWidgetWindow
             });
         }
 
-        var first = new DateTime(now.Year, now.Month, 1);
-        int offset = (int)first.DayOfWeek;
-        int totalDays = DateTime.DaysInMonth(now.Year, now.Month);
+        int offset = (int)_viewMonth.DayOfWeek;
+        int totalDays = DateTime.DaysInMonth(_viewMonth.Year, _viewMonth.Month);
 
         for (int i = 0; i < offset; i++)
             _calGrid.Children.Add(new Border());
 
         for (int day = 1; day <= totalDays; day++)
         {
-            var date = new DateTime(now.Year, now.Month, day);
-            bool isToday = day == now.Day;
+            var date = new DateTime(_viewMonth.Year, _viewMonth.Month, day);
+            bool isToday = date == now.Date;
             bool isSelected = _selectedDate.HasValue && _selectedDate.Value.Date == date.Date;
             bool hasHoliday = _agenda.HolidaysByDate.TryGetValue(date, out var holidays) && holidays.Count > 0;
             bool hasMeeting = _agenda.EventsByDate.TryGetValue(date, out var meetings) && meetings.Count > 0;
@@ -156,12 +198,13 @@ public class ClockCalendarWidget : DesktopWidgetWindow
             var cell = new Border
             {
                 CornerRadius = new CornerRadius(8),
-                Background = isToday ? p.AccentBrush : (isSelected ? new SolidColorBrush(System.Windows.Media.Color.FromArgb(70, 255, 255, 255)) : Brushes.Transparent),
+                Background = isToday ? p.AccentBrush : (isSelected ? new SolidColorBrush(System.Windows.Media.Color.FromArgb(65, 255, 255, 255)) : Brushes.Transparent),
                 BorderBrush = isSelected && !isToday ? p.AccentBrush : Brushes.Transparent,
                 BorderThickness = new Thickness(1),
                 Margin = new Thickness(1),
                 Cursor = System.Windows.Input.Cursors.Hand
             };
+
             cell.MouseLeftButtonUp += (_, e) =>
             {
                 e.Handled = true;
@@ -187,7 +230,7 @@ public class ClockCalendarWidget : DesktopWidgetWindow
             cellStack.Children.Add(new TextBlock
             {
                 Text = day.ToString(),
-                FontSize = 10,
+                FontSize = 10.5,
                 FontWeight = isToday || hasHoliday ? FontWeights.Bold : FontWeights.Normal,
                 Foreground = isToday ? Brushes.White : (hasHoliday ? new SolidColorBrush(System.Windows.Media.Color.FromRgb(255, 180, 60)) : p.TextPrimary),
                 HorizontalAlignment = System.Windows.HorizontalAlignment.Center
@@ -197,8 +240,8 @@ public class ClockCalendarWidget : DesktopWidgetWindow
             {
                 cellStack.Children.Add(new Ellipse
                 {
-                    Width = 3.5,
-                    Height = 3.5,
+                    Width = 4,
+                    Height = 4,
                     Fill = p.AccentBrush,
                     Margin = new Thickness(0, 1, 0, 0),
                     HorizontalAlignment = System.Windows.HorizontalAlignment.Center
@@ -215,67 +258,72 @@ public class ClockCalendarWidget : DesktopWidgetWindow
         _agendaPanel.Children.Clear();
         var p = ThemeManager.Current;
 
+        DateTime targetDate = _selectedDate?.Date ?? DateTime.Now.Date;
+
+        // Agenda header row with "+ Schedule" action
+        var headerRow = new Grid { Margin = new Thickness(0, 0, 0, 4) };
+        headerRow.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+        headerRow.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+
+        var hdrText = new TextBlock
+        {
+            Text = _selectedDate.HasValue ? $"{targetDate:MMM d} • SCHEDULE" : "UPCOMING AGENDA & HOLIDAYS",
+            FontSize = 10,
+            FontWeight = FontWeights.Bold,
+            Foreground = p.AccentBrush,
+            VerticalAlignment = VerticalAlignment.Center
+        };
+
+        var schedBtn = new Button
+        {
+            Content = "+ Schedule",
+            FontSize = 10.5,
+            FontWeight = FontWeights.SemiBold,
+            Padding = new Thickness(7, 2, 7, 2),
+            Background = p.AccentBrush,
+            Foreground = Brushes.White,
+            BorderThickness = new Thickness(0),
+            Cursor = System.Windows.Input.Cursors.Hand
+        };
+        schedBtn.Click += (_, e) => { e.Handled = true; OpenQuickScheduleDialog(targetDate); };
+
+        Grid.SetColumn(hdrText, 0);
+        Grid.SetColumn(schedBtn, 1);
+        headerRow.Children.Add(hdrText);
+        headerRow.Children.Add(schedBtn);
+        _agendaPanel.Children.Add(headerRow);
+
         if (_selectedDate.HasValue)
         {
-            DateTime d = _selectedDate.Value.Date;
-            _agendaPanel.Children.Add(new TextBlock
-            {
-                Text = $"{d:MMM d} • EVENTS & HOLIDAYS (click day again to reset)",
-                FontSize = 10,
-                FontWeight = FontWeights.Bold,
-                Foreground = p.AccentBrush,
-                Margin = new Thickness(0, 0, 0, 4)
-            });
-
             var dayItems = new List<CalendarEventItem>();
-            if (_agenda.HolidaysByDate.TryGetValue(d, out var hols))
-                dayItems.AddRange(hols.Select(h => new CalendarEventItem { Title = h, StartLocal = d, IsAllDay = true, IsHoliday = true }));
-            if (_agenda.EventsByDate.TryGetValue(d, out var evs))
+            if (_agenda.HolidaysByDate.TryGetValue(targetDate, out var hols))
+                dayItems.AddRange(hols.Select(h => new CalendarEventItem { Title = h, StartLocal = targetDate, IsAllDay = true, IsHoliday = true }));
+            if (_agenda.EventsByDate.TryGetValue(targetDate, out var evs))
                 dayItems.AddRange(evs.OrderBy(x => x.StartLocal));
 
             if (dayItems.Count == 0)
             {
                 _agendaPanel.Children.Add(new TextBlock
                 {
-                    Text = $"No events or holidays on {d:MMM d}.",
+                    Text = $"No events on {targetDate:MMM d}. Click + Schedule to add one.",
                     FontSize = 11,
-                    Foreground = p.TextSecondary
+                    Foreground = p.TextSecondary,
+                    TextWrapping = TextWrapping.Wrap
                 });
-                return;
             }
-
-            foreach (var ev in dayItems.Take(5))
+            else
             {
-                string when = ev.IsAllDay ? "All day" : ev.StartLocal.ToString("h:mm tt");
-                string prefix = ev.IsHoliday ? "🎉" : "📅";
-                _agendaPanel.Children.Add(new TextBlock
-                {
-                    Text = $"{prefix} {when} • {ev.Title}",
-                    FontSize = 11,
-                    Foreground = ev.IsHoliday ? new SolidColorBrush(System.Windows.Media.Color.FromRgb(255, 190, 80)) : p.TextPrimary,
-                    TextTrimming = TextTrimming.CharacterEllipsis,
-                    Margin = new Thickness(0, 1.5, 0, 1.5)
-                });
+                foreach (var ev in dayItems.Take(5))
+                    AddAgendaRow(ev, showDate: false);
             }
             return;
         }
-
-        _agendaPanel.Children.Add(new TextBlock
-        {
-            Text = "AGENDA & HOLIDAYS",
-            FontSize = 10,
-            FontWeight = FontWeights.Bold,
-            Foreground = p.AccentBrush,
-            Margin = new Thickness(0, 0, 0, 4)
-        });
 
         if (_agenda.UpcomingEvents.Count == 0)
         {
             _agendaPanel.Children.Add(new TextBlock
             {
-                Text = _agenda.HasCalendarFeed
-                    ? "No upcoming meetings or holidays in the next 7 days."
-                    : "Add your Google Calendar .ics URL in Settings → Desktop Widgets to see meetings here.",
+                Text = "No upcoming events in the next 14 days. Click any date + Schedule or add Google Calendar .ics in Settings.",
                 FontSize = 11,
                 Foreground = p.TextSecondary,
                 TextWrapping = TextWrapping.Wrap
@@ -283,21 +331,105 @@ public class ClockCalendarWidget : DesktopWidgetWindow
             return;
         }
 
-        foreach (var ev in _agenda.UpcomingEvents.Take(4))
-        {
-            string when = ev.StartLocal.Date == DateTime.Now.Date
-                ? (ev.IsAllDay ? "Today" : ev.StartLocal.ToString("h:mm tt"))
-                : ev.StartLocal.ToString("ddd d");
+        foreach (var ev in _agenda.UpcomingEvents.Take(5))
+            AddAgendaRow(ev, showDate: true);
+    }
 
-            string prefix = ev.IsHoliday ? "🎉" : "📅";
-            _agendaPanel.Children.Add(new TextBlock
+    private void AddAgendaRow(CalendarEventItem ev, bool showDate)
+    {
+        var p = ThemeManager.Current;
+        string when = showDate
+            ? (ev.StartLocal.Date == DateTime.Now.Date ? (ev.IsAllDay ? "Today" : ev.StartLocal.ToString("h:mm tt")) : ev.StartLocal.ToString("ddd d"))
+            : (ev.IsAllDay ? "All day" : ev.StartLocal.ToString("h:mm tt"));
+
+        string prefix = ev.IsHoliday ? "🎉" : "📅";
+        _agendaPanel.Children.Add(new TextBlock
+        {
+            Text = $"{prefix} {when} • {ev.Title}",
+            FontSize = 11,
+            Foreground = ev.IsHoliday ? new SolidColorBrush(System.Windows.Media.Color.FromRgb(255, 190, 80)) : p.TextPrimary,
+            TextTrimming = TextTrimming.CharacterEllipsis,
+            Margin = new Thickness(0, 1.5, 0, 1.5)
+        });
+    }
+
+    private void OpenQuickScheduleDialog(DateTime date)
+    {
+        var dlg = new Window
+        {
+            Title = $"Schedule Event — {date:ddd, MMM d, yyyy}",
+            Width = 360,
+            Height = 230,
+            WindowStartupLocation = WindowStartupLocation.CenterScreen,
+            Background = new SolidColorBrush(System.Windows.Media.Color.FromRgb(28, 28, 34)),
+            Foreground = Brushes.White,
+            ResizeMode = ResizeMode.NoResize
+        };
+
+        var panel = new StackPanel { Margin = new Thickness(16) };
+        panel.Children.Add(new TextBlock { Text = "Event / Meeting Title:", FontSize = 12, Margin = new Thickness(0, 0, 0, 4) });
+        var titleBox = new TextBox { Padding = new Thickness(6, 4, 6, 4), Background = new SolidColorBrush(System.Windows.Media.Color.FromRgb(22, 22, 26)), Foreground = Brushes.White, BorderBrush = Brushes.Gray };
+        panel.Children.Add(titleBox);
+
+        panel.Children.Add(new TextBlock { Text = "Time (24h HH:mm, e.g. 14:30):", FontSize = 12, Margin = new Thickness(0, 10, 0, 4) });
+        var timeBox = new TextBox { Text = "10:00", Padding = new Thickness(6, 4, 6, 4), Width = 90, HorizontalAlignment = System.Windows.HorizontalAlignment.Left, Background = new SolidColorBrush(System.Windows.Media.Color.FromRgb(22, 22, 26)), Foreground = Brushes.White, BorderBrush = Brushes.Gray };
+        panel.Children.Add(timeBox);
+
+        var btns = new StackPanel { Orientation = System.Windows.Controls.Orientation.Horizontal, HorizontalAlignment = System.Windows.HorizontalAlignment.Right, Margin = new Thickness(0, 16, 0, 0) };
+        var gcalBtn = new Button
+        {
+            Content = "Open in Google Calendar ↗",
+            Padding = new Thickness(10, 5, 10, 5),
+            Margin = new Thickness(0, 0, 8, 0),
+            Background = new SolidColorBrush(System.Windows.Media.Color.FromRgb(58, 58, 68)),
+            Foreground = Brushes.White,
+            BorderThickness = new Thickness(0),
+            Cursor = System.Windows.Input.Cursors.Hand
+        };
+        gcalBtn.Click += (_, _) =>
+        {
+            string t = Uri.EscapeDataString(string.IsNullOrWhiteSpace(titleBox.Text) ? "New Meeting" : titleBox.Text.Trim());
+            TimeSpan.TryParse(timeBox.Text.Trim(), out var ts);
+            var st = date.Date.Add(ts);
+            var en = st.AddHours(1);
+            string dates = $"{st.ToUniversalTime():yyyyMMdd'T'HHmmss'Z'}/{en.ToUniversalTime():yyyyMMdd'T'HHmmss'Z'}";
+            string url = $"https://calendar.google.com/calendar/render?action=TEMPLATE&text={t}&dates={dates}";
+            try { Process.Start(new ProcessStartInfo(url) { UseShellExecute = true }); } catch { }
+            dlg.Close();
+        };
+
+        var saveBtn = new Button
+        {
+            Content = "Save to Widget",
+            Padding = new Thickness(12, 5, 12, 5),
+            Background = ThemeManager.Current.AccentBrush,
+            Foreground = Brushes.White,
+            BorderThickness = new Thickness(0),
+            FontWeight = FontWeights.SemiBold,
+            Cursor = System.Windows.Input.Cursors.Hand
+        };
+        saveBtn.Click += async (_, _) =>
+        {
+            string title = titleBox.Text.Trim();
+            if (string.IsNullOrEmpty(title)) return;
+            TimeSpan.TryParse(timeBox.Text.Trim(), out var ts);
+            var st = date.Date.Add(ts);
+            AppConfig.Current.LocalEvents.Add(new LocalCalendarEventConfig
             {
-                Text = $"{prefix} {when} • {ev.Title}",
-                FontSize = 11,
-                Foreground = ev.IsHoliday ? new SolidColorBrush(System.Windows.Media.Color.FromRgb(255, 190, 80)) : p.TextPrimary,
-                TextTrimming = TextTrimming.CharacterEllipsis,
-                Margin = new Thickness(0, 1.5, 0, 1.5)
+                Title = title,
+                StartLocal = st,
+                EndLocal = st.AddHours(1),
+                IsAllDay = false
             });
-        }
+            AppConfig.Current.Save();
+            dlg.Close();
+            await RefreshAgendaAsync();
+        };
+
+        btns.Children.Add(gcalBtn);
+        btns.Children.Add(saveBtn);
+        panel.Children.Add(btns);
+        dlg.Content = panel;
+        dlg.ShowDialog();
     }
 }
