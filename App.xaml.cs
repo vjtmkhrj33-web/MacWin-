@@ -13,6 +13,7 @@ public partial class App : Application
     private SystemMonitorService? _sysMon;
     private MediaService? _media;
     private WeatherService? _weather;
+    private CalendarService? _calendar;
     private DockWindow? _dock;
     private MenuBarWindow? _menuBar;
     private WidgetManager? _widgetManager;
@@ -75,8 +76,9 @@ public partial class App : Application
             _sysMon = new SystemMonitorService();
             _media = new MediaService();
             _weather = new WeatherService();
+            _calendar = new CalendarService();
 
-            _widgetManager = new WidgetManager(_sysMon, _media, _weather, OpenSettings);
+            _widgetManager = new WidgetManager(_sysMon, _media, _weather, _calendar, OpenSettings);
             _dock = new DockWindow(_tracker, OpenSettings);
             _menuBar = new MenuBarWindow(_tracker, _sysMon, OpenSettings, () => _widgetManager.ToggleAllVisibility(), QuitApp);
 
@@ -166,6 +168,10 @@ public partial class App : Application
             onWeatherCityChanged: async () =>
             {
                 if (_widgetManager != null) await _widgetManager.RefreshWeatherAsync();
+            },
+            onCalendarChanged: async () =>
+            {
+                if (_widgetManager != null) await _widgetManager.RefreshCalendarAsync();
             },
             onQuit: QuitApp);
         _settingsWindow.Show();

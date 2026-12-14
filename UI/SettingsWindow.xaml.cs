@@ -16,6 +16,7 @@ public partial class SettingsWindow : Window
 {
     private readonly Action _onConfigChanged;
     private readonly Action _onWeatherCityChanged;
+    private readonly Action _onCalendarChanged;
     private readonly Action _onQuit;
     private bool _loading = true;
     private List<InstalledAppEntry> _allInstalledApps = new();
@@ -34,11 +35,12 @@ public partial class SettingsWindow : Window
         ("Countdown", "Event Countdown")
     };
 
-    public SettingsWindow(Action onConfigChanged, Action onWeatherCityChanged, Action onQuit)
+    public SettingsWindow(Action onConfigChanged, Action onWeatherCityChanged, Action onCalendarChanged, Action onQuit)
     {
         InitializeComponent();
         _onConfigChanged = onConfigChanged;
         _onWeatherCityChanged = onWeatherCityChanged;
+        _onCalendarChanged = onCalendarChanged;
         _onQuit = onQuit;
         LoadFromConfig();
         _allInstalledApps = InstalledAppsHelper.GetStartMenuApps();
@@ -82,6 +84,8 @@ public partial class SettingsWindow : Window
         CityBox.Text = cfg.WeatherCity;
         CountdownTitleBox.Text = cfg.CountdownTitle;
         CountdownDateBox.Text = cfg.CountdownDate;
+        HolidayCountryBox.Text = cfg.HolidayCountryCode;
+        GoogleCalUrlsBox.Text = string.Join(Environment.NewLine, cfg.GoogleCalendarIcsUrls);
 
         _loading = false;
     }
@@ -422,6 +426,18 @@ public partial class SettingsWindow : Window
         AppConfig.Current.CountdownDate = CountdownDateBox.Text.Trim();
         AppConfig.Current.Save();
         _onConfigChanged();
+    }
+
+    private void ApplyCalendar_Click(object sender, RoutedEventArgs e)
+    {
+        AppConfig.Current.HolidayCountryCode = string.IsNullOrWhiteSpace(HolidayCountryBox.Text) ? "IN" : HolidayCountryBox.Text.Trim().ToUpperInvariant();
+        AppConfig.Current.GoogleCalendarIcsUrls = GoogleCalUrlsBox.Text
+            .Split(new[] { '\r', '\n' }, StringSplitOptions.RemoveEmptyEntries)
+            .Select(s => s.Trim())
+            .Where(s => !string.IsNullOrWhiteSpace(s))
+            .ToList();
+        AppConfig.Current.Save();
+        _onCalendarChanged();
     }
 
     private void Done_Click(object sender, RoutedEventArgs e) => Close();

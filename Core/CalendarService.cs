@@ -1,0 +1,220 @@
+using System.Globalization;
+using System.Net.Http;
+using System.Text.Json;
+
+namespace MacWin.Core;
+
+public class CalendarEventItem
+{
+    public string Title { get; set; } = "";
+    public DateTime StartLocal { get; set; }
+    public DateTime EndLocal { get; set; }
+    public bool IsAllDay { get; set; }
+    public bool IsHoliday { get; set; }
+    public string Location { get; set; } = "";
+}
+
+public class CalendarAgendaSnapshot
+{
+    public Dictionary<DateTime, List<string>> HolidaysByDate { get; } = new();
+    public Dictionary<DateTime, List<CalendarEventItem>> EventsByDate { get; } = new();
+    public List<CalendarEventItem> UpcomingEvents { get; } = new();
+    public bool HasCalendarFeed { get; set; }
+}
+
+public class CalendarService
+{
+    private static readonly HttpClient Http = new() { Timeout = TimeSpan.FromSeconds(10) };
+
+    public async Task<CalendarAgendaSnapshot> FetchAsync(string countryCode, IEnumerable<string> icsUrls)
+    {
+        var snap = new CalendarAgendaSnapshot();
+        string cc = string.IsNullOrWhiteSpace(countryCode) ? "IN" : countryCode.Trim().ToUpperInvariant();
+
+        // 1. Public Holidays (Nager.Date API, no key required)
+        int year = DateTime.Now.Year;
+        await FetchHolidaysForYearAsync(year, cc, snap);
+        if (DateTime.Now.Month == 12)
+            await FetchHolidaysForYearAsync(year + 1, cc, snap);
+
+        // 2. Google Calendar .ics feeds
+        var urls = icsUrls.Where(u => !string.IsNullOrWhiteSpace(u)).ToList();
+        snap.HasCalendarFeed = urls.Count > 0;
+
+        foreach (var url in urls)
+        {
+            try
+            {
+                string ics = await Http.GetStringAsync(url.Trim());
+                ParseIcs(ics, snap);
+            }
+            catch { }
+        }
+
+        // 3. Build UpcomingEvents (today through +7 days)
+        DateTime today = DateTime.Now.Date;
+        DateTime horizon = today.AddDays(7);
+
+        var allUpcoming = new List<CalendarEventItem>();
+        foreach (var kv in snap.EventsByDate)
+        {
+            if (kv.Key >= today && kv.Key <= horizon)
+                allUpcoming.AddRange(kv.Value);
+        }
+        foreach (var kv in snap.HolidaysByDate)
+        {
+            if (kv.Key >= today && kv.Key <= horizon)
+            {
+                foreach (var hName in kv.Value)
+                {
+                    allUpcoming.Add(new CalendarEventItem
+                    {
+                        Title = hName,
+                        StartLocal = kv.Key,
+                        EndLocal = kv.Key.AddDays(1),
+                        IsAllDay = true,
+                        IsHoliday = true
+                    });
+                }
+            }
+        }
+
+        snap.UpcomingEvents.AddRange(
+            allUpcoming
+                .Where(e => e.IsAllDay || e.EndLocal >= DateTime.Now)
+                .OrderBy(e => e.StartLocal)
+                .Take(8));
+
+        return snap;
+    }
+
+    private static async Task FetchHolidaysForYearAsync(int year, string cc, CalendarAgendaSnapshot snap)
+    {
+        try
+        {
+            string url = $"https://date.nager.at/api/v3/PublicHolidays/{year}/{cc}";
+            string json = await Http.GetStringAsync(url);
+            using var doc = JsonDocument.Parse(json);
+            if (doc.RootElement.ValueKind != JsonValueKind.Array) return;
+
+            foreach (var item in doc.RootElement.EnumerateArray())
+            {
+                string? dateStr = item.GetProperty("date").GetString();
+                string? name = item.TryGetProperty("localName", out var ln) ? ln.GetString() : null;
+                if (string.IsNullOrWhiteSpace(name) && item.TryGetProperty("name", out var n))
+                    name = n.GetString();
+
+                if (DateTime.TryParseExact(dateStr, "yyyy-MM-dd", CultureInfo.InvariantCulture, DateTimeStyles.None, out var dt) &&
+                    !string.IsNullOrWhiteSpace(name))
+                {
+                    if (!snap.HolidaysByDate.TryGetValue(dt.Date, out var list))
+                    {
+                        list = new List<string>();
+                        snap.HolidaysByDate[dt.Date] = list;
+                    }
+                    if (!list.Contains(name)) list.Add(name);
+                }
+            }
+        }
+        catch { }
+    }
+
+    private static void ParseIcs(string ics, CalendarAgendaSnapshot snap)
+    {
+        // Unfold RFC 5545 folded lines (CRLF/LF followed by space or tab)
+        var rawLines = ics.Replace("\r\n", "\n").Split('\n');
+        var lines = new List<string>();
+        foreach (var l in rawLines)
+        {
+            if ((l.StartsWith(' ') || l.StartsWith('\t')) && lines.Count > 0)
+                lines[^1] += l[1..];
+            else
+                lines.Add(l);
+        }
+
+        bool inEvent = false;
+        string summary = "", location = "";
+        DateTime start = DateTime.MinValue, end = DateTime.MinValue;
+        bool isAllDay = false;
+
+        foreach (var line in lines)
+        {
+            if (line.Equals("BEGIN:VEVENT", StringComparison.OrdinalIgnoreCase))
+            {
+                inEvent = true;
+                summary = "";
+                location = "";
+                start = DateTime.MinValue;
+                end = DateTime.MinValue;
+                isAllDay = false;
+                continue;
+            }
+            if (line.Equals("END:VEVENT", StringComparison.OrdinalIgnoreCase))
+            {
+                if (inEvent && !string.IsNullOrWhiteSpace(summary) && start != DateTime.MinValue)
+                {
+                    if (end == DateTime.MinValue) end = isAllDay ? start.AddDays(1) : start.AddHours(1);
+                    var key = start.Date;
+                    if (!snap.EventsByDate.TryGetValue(key, out var list))
+                    {
+                        list = new List<CalendarEventItem>();
+                        snap.EventsByDate[key] = list;
+                    }
+                    list.Add(new CalendarEventItem
+                    {
+                        Title = summary,
+                        StartLocal = start,
+                        EndLocal = end,
+                        IsAllDay = isAllDay,
+                        Location = location
+                    });
+                }
+                inEvent = false;
+                continue;
+            }
+
+            if (!inEvent) continue;
+
+            int colonIdx = line.IndexOf(':');
+            if (colonIdx <= 0) continue;
+
+            string propPart = line[..colonIdx];
+            string valPart = line[(colonIdx + 1)..];
+            string propName = propPart.Split(';')[0].ToUpperInvariant();
+
+            switch (propName)
+            {
+                case "SUMMARY":
+                    summary = UnescapeIcsText(valPart);
+                    break;
+                case "LOCATION":
+                    location = UnescapeIcsText(valPart);
+                    break;
+                case "DTSTART":
+                    (start, isAllDay) = ParseIcsDateTime(valPart);
+                    break;
+                case "DTEND":
+                    (end, _) = ParseIcsDateTime(valPart);
+                    break;
+            }
+        }
+    }
+
+    private static (DateTime Dt, bool AllDay) ParseIcsDateTime(string val)
+    {
+        val = val.Trim();
+        if (val.Length == 8 && DateTime.TryParseExact(val, "yyyyMMdd", CultureInfo.InvariantCulture, DateTimeStyles.None, out var dOnly))
+            return (dOnly, true);
+
+        if (val.EndsWith('Z') && DateTime.TryParseExact(val, "yyyyMMdd'T'HHmmss'Z'", CultureInfo.InvariantCulture, DateTimeStyles.AssumeUniversal | DateTimeStyles.AdjustToUniversal, out var utcDt))
+            return (utcDt.ToLocalTime(), false);
+
+        if (DateTime.TryParseExact(val, "yyyyMMdd'T'HHmmss", CultureInfo.InvariantCulture, DateTimeStyles.None, out var localDt))
+            return (localDt, false);
+
+        return (DateTime.MinValue, false);
+    }
+
+    private static string UnescapeIcsText(string s) =>
+        s.Replace("\\n", " ").Replace("\\,", ",").Replace("\\;", ";").Replace("\\\\", "\\").Trim();
+}

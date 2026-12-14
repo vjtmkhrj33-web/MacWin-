@@ -115,12 +115,21 @@
                             <Button Content="Apply" Margin="8,0,0,0" Padding="12,4" Background="#FF0A84FF" Foreground="White" BorderThickness="0" Cursor="Hand" Click="ApplyCity_Click"/>
                         </StackPanel>
 
-                        <StackPanel Orientation="Horizontal" Margin="0,0,0,14">
+                        <StackPanel Orientation="Horizontal" Margin="0,0,0,10">
                             <TextBlock Text="Countdown:" VerticalAlignment="Center" Width="110"/>
                             <TextBox x:Name="CountdownTitleBox" Width="120" Padding="6,4" Background="#FF16161A" Foreground="White" BorderBrush="#44FFFFFF" ToolTip="Event Name"/>
                             <TextBox x:Name="CountdownDateBox" Width="100" Margin="6,0,0,0" Padding="6,4" Background="#FF16161A" Foreground="White" BorderBrush="#44FFFFFF" ToolTip="YYYY-MM-DD"/>
                             <Button Content="Save" Margin="8,0,0,0" Padding="12,4" Background="#FF0A84FF" Foreground="White" BorderThickness="0" Cursor="Hand" Click="ApplyCountdown_Click"/>
                         </StackPanel>
+
+                        <StackPanel Orientation="Horizontal" Margin="0,0,0,6">
+                            <TextBlock Text="Holiday Country:" VerticalAlignment="Center" Width="110"/>
+                            <TextBox x:Name="HolidayCountryBox" Width="60" Padding="6,4" Background="#FF16161A" Foreground="White" BorderBrush="#44FFFFFF" ToolTip="2-letter country code (e.g. IN, US, GB)"/>
+                            <Button Content="Save &amp; Sync Calendar" Margin="8,0,0,0" Padding="12,4" Background="#FF0A84FF" Foreground="White" BorderThickness="0" Cursor="Hand" Click="ApplyCalendar_Click"/>
+                        </StackPanel>
+
+                        <TextBlock Text="Google Calendar Secret iCal (.ics) URLs (one per line):" FontSize="11.5" Foreground="#FFA1A1AA" Margin="0,2,0,4"/>
+                        <TextBox x:Name="GoogleCalUrlsBox" Height="56" AcceptsReturn="True" TextWrapping="NoWrap" VerticalScrollBarVisibility="Auto" Padding="6,4" Margin="0,0,0,14" Background="#FF16161A" Foreground="White" BorderBrush="#44FFFFFF" ToolTip="In Google Calendar → Settings → Integrate calendar → Secret address in iCal format"/>
 
                         <TextBlock Text="Customize Widgets (Enable, Shape &amp; Size)" FontSize="14" FontWeight="SemiBold" Margin="0,0,0,8"/>
                         <TextBlock Text="Tip: You can also right-click any widget on your desktop to change its Shape or Size." FontSize="11.5" Foreground="#FFA1A1AA" Margin="0,0,0,8"/>

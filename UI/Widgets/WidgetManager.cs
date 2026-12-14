@@ -7,15 +7,17 @@ public class WidgetManager
     private readonly SystemMonitorService _sysMon;
     private readonly MediaService _media;
     private readonly WeatherService _weather;
+    private readonly CalendarService _calendar;
     private readonly Action _openSettings;
     private readonly Dictionary<string, DesktopWidgetWindow> _activeWidgets = new();
     private bool _allHidden;
 
-    public WidgetManager(SystemMonitorService sysMon, MediaService media, WeatherService weather, Action openSettings)
+    public WidgetManager(SystemMonitorService sysMon, MediaService media, WeatherService weather, CalendarService calendar, Action openSettings)
     {
         _sysMon = sysMon;
         _media = media;
         _weather = weather;
+        _calendar = calendar;
         _openSettings = openSettings;
     }
 
@@ -59,6 +61,12 @@ public class WidgetManager
             await ww.RefreshAsync();
     }
 
+    public async Task RefreshCalendarAsync()
+    {
+        if (_activeWidgets.TryGetValue("ClockCalendar", out var w) && w is ClockCalendarWidget cw)
+            await cw.RefreshAgendaAsync();
+    }
+
     public void CloseAll()
     {
         foreach (var w in _activeWidgets.Values.ToList())
@@ -78,7 +86,7 @@ public class WidgetManager
 
     private DesktopWidgetWindow? CreateWidget(string key) => key switch
     {
-        "ClockCalendar" => new ClockCalendarWidget(_openSettings, HideWidget),
+        "ClockCalendar" => new ClockCalendarWidget(_calendar, _openSettings, HideWidget),
         "SystemStats" => new SystemStatsWidget(_sysMon, _openSettings, HideWidget),
         "Media" => new MediaWidget(_media, _openSettings, HideWidget),
         "Weather" => new WeatherWidget(_weather, _openSettings, HideWidget),
