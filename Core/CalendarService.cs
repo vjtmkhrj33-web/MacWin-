@@ -90,6 +90,43 @@ public class CalendarService
 
     private static async Task FetchHolidaysForYearAsync(int year, string cc, CalendarAgendaSnapshot snap)
     {
+        // Use Google's official public holiday .ics for major regions (covers India, US, UK, etc. completely)
+        string? googleHolidayCal = cc switch
+        {
+            "IN" => "en.indian%23holiday%40group.v.calendar.google.com",
+            "US" => "en.usa%23holiday%40group.v.calendar.google.com",
+            "GB" or "UK" => "en.uk%23holiday%40group.v.calendar.google.com",
+            "CA" => "en.canadian%23holiday%40group.v.calendar.google.com",
+            "AU" => "en.australian%23holiday%40group.v.calendar.google.com",
+            _ => null
+        };
+
+        if (googleHolidayCal != null)
+        {
+            try
+            {
+                string icsUrl = $"https://calendar.google.com/calendar/ical/{googleHolidayCal}/public/basic.ics";
+                string ics = await Http.GetStringAsync(icsUrl);
+                var temp = new CalendarAgendaSnapshot();
+                ParseIcs(ics, temp);
+                foreach (var kv in temp.EventsByDate)
+                {
+                    if (kv.Key.Year != year) continue;
+                    foreach (var ev in kv.Value)
+                    {
+                        if (!snap.HolidaysByDate.TryGetValue(kv.Key, out var list))
+                        {
+                            list = new List<string>();
+                            snap.HolidaysByDate[kv.Key] = list;
+                        }
+                        if (!list.Contains(ev.Title)) list.Add(ev.Title);
+                    }
+                }
+                if (snap.HolidaysByDate.Count > 0) return;
+            }
+            catch { }
+        }
+
         try
         {
             string url = $"https://date.nager.at/api/v3/PublicHolidays/{year}/{cc}";

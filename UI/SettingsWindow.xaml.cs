@@ -430,6 +430,19 @@ public partial class SettingsWindow : Window
 
     private void ApplyCalendar_Click(object sender, RoutedEventArgs e)
     {
+        SaveCalendarFields();
+        _onCalendarChanged();
+    }
+
+    private void Done_Click(object sender, RoutedEventArgs e)
+    {
+        SaveCalendarFields();
+        _onCalendarChanged();
+        Close();
+    }
+
+    private void SaveCalendarFields()
+    {
         AppConfig.Current.HolidayCountryCode = string.IsNullOrWhiteSpace(HolidayCountryBox.Text) ? "IN" : HolidayCountryBox.Text.Trim().ToUpperInvariant();
         AppConfig.Current.GoogleCalendarIcsUrls = GoogleCalUrlsBox.Text
             .Split(new[] { '\r', '\n' }, StringSplitOptions.RemoveEmptyEntries)
@@ -437,9 +450,6 @@ public partial class SettingsWindow : Window
             .Where(s => !string.IsNullOrWhiteSpace(s))
             .ToList();
         AppConfig.Current.Save();
-        _onCalendarChanged();
     }
-
-    private void Done_Click(object sender, RoutedEventArgs e) => Close();
     private void Quit_Click(object sender, RoutedEventArgs e) => _onQuit();
 }
