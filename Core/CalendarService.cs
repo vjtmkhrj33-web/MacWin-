@@ -133,9 +133,12 @@ public class CalendarService
         }
 
         bool inEvent = false;
-        string summary = "", location = "";
+        string summary = "", location = "", rrule = "";
         DateTime start = DateTime.MinValue, end = DateTime.MinValue;
         bool isAllDay = false;
+
+        DateTime windowStart = new(DateTime.Now.Year, DateTime.Now.Month, 1);
+        DateTime windowEnd = windowStart.AddMonths(2);
 
         foreach (var line in lines)
         {
@@ -144,6 +147,7 @@ public class CalendarService
                 inEvent = true;
                 summary = "";
                 location = "";
+                rrule = "";
                 start = DateTime.MinValue;
                 end = DateTime.MinValue;
                 isAllDay = false;
@@ -154,20 +158,16 @@ public class CalendarService
                 if (inEvent && !string.IsNullOrWhiteSpace(summary) && start != DateTime.MinValue)
                 {
                     if (end == DateTime.MinValue) end = isAllDay ? start.AddDays(1) : start.AddHours(1);
-                    var key = start.Date;
-                    if (!snap.EventsByDate.TryGetValue(key, out var list))
+                    TimeSpan duration = end - start;
+
+                    if (string.IsNullOrWhiteSpace(rrule))
                     {
-                        list = new List<CalendarEventItem>();
-                        snap.EventsByDate[key] = list;
+                        AddEventInstance(snap, summary, location, start, end, isAllDay);
                     }
-                    list.Add(new CalendarEventItem
+                    else
                     {
-                        Title = summary,
-                        StartLocal = start,
-                        EndLocal = end,
-                        IsAllDay = isAllDay,
-                        Location = location
-                    });
+                        ExpandRRule(snap, summary, location, start, duration, isAllDay, rrule, windowStart, windowEnd);
+                    }
                 }
                 inEvent = false;
                 continue;
@@ -190,6 +190,9 @@ public class CalendarService
                 case "LOCATION":
                     location = UnescapeIcsText(valPart);
                     break;
+                case "RRULE":
+                    rrule = valPart.Trim();
+                    break;
                 case "DTSTART":
                     (start, isAllDay) = ParseIcsDateTime(valPart);
                     break;
@@ -197,6 +200,66 @@ public class CalendarService
                     (end, _) = ParseIcsDateTime(valPart);
                     break;
             }
+        }
+    }
+
+    private static void AddEventInstance(CalendarAgendaSnapshot snap, string summary, string location, DateTime start, DateTime end, bool isAllDay)
+    {
+        var key = start.Date;
+        if (!snap.EventsByDate.TryGetValue(key, out var list))
+        {
+            list = new List<CalendarEventItem>();
+            snap.EventsByDate[key] = list;
+        }
+        list.Add(new CalendarEventItem
+        {
+            Title = summary,
+            StartLocal = start,
+            EndLocal = end,
+            IsAllDay = isAllDay,
+            Location = location
+        });
+    }
+
+    private static void ExpandRRule(CalendarAgendaSnapshot snap, string summary, string location, DateTime start, TimeSpan duration, bool isAllDay, string rrule, DateTime windowStart, DateTime windowEnd)
+    {
+        var parts = rrule.Split(';', StringSplitOptions.RemoveEmptyEntries)
+            .Select(p => p.Split('=', 2))
+            .Where(kv => kv.Length == 2)
+            .ToDictionary(kv => kv[0].ToUpperInvariant(), kv => kv[1].ToUpperInvariant());
+
+        if (!parts.TryGetValue("FREQ", out var freq))
+        {
+            AddEventInstance(snap, summary, location, start, start + duration, isAllDay);
+            return;
+        }
+
+        int interval = parts.TryGetValue("INTERVAL", out var iv) && int.TryParse(iv, out var ivVal) && ivVal > 0 ? ivVal : 1;
+        int count = parts.TryGetValue("COUNT", out var ct) && int.TryParse(ct, out var ctVal) ? ctVal : int.MaxValue;
+        DateTime until = windowEnd;
+        if (parts.TryGetValue("UNTIL", out var un))
+        {
+            var (uDt, _) = ParseIcsDateTime(un);
+            if (uDt != DateTime.MinValue && uDt < until) until = uDt;
+        }
+
+        DateTime cur = start;
+        int emitted = 0;
+        int safety = 0;
+        while (cur <= until && emitted < count && safety++ < 2000)
+        {
+            if (cur.Date >= windowStart.Date && cur.Date <= windowEnd.Date)
+                AddEventInstance(snap, summary, location, cur, cur + duration, isAllDay);
+
+            emitted++;
+            cur = freq switch
+            {
+                "DAILY" => cur.AddDays(interval),
+                "WEEKLY" => cur.AddDays(7 * interval),
+                "MONTHLY" => cur.AddMonths(interval),
+                "YEARLY" => cur.AddYears(interval),
+                _ => windowEnd.AddDays(1)
+            };
         }
     }
 

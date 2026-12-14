@@ -20,6 +20,7 @@ public class ClockCalendarWidget : DesktopWidgetWindow
     private readonly UniformGrid _calGrid;
     private readonly StackPanel _agendaPanel;
     private CalendarAgendaSnapshot _agenda = new();
+    private DateTime? _selectedDate;
     private int _lastDay = -1;
 
     public ClockCalendarWidget(CalendarService calendarService, Action openSettings, Action<string> onHide)
@@ -148,14 +149,25 @@ public class ClockCalendarWidget : DesktopWidgetWindow
         {
             var date = new DateTime(now.Year, now.Month, day);
             bool isToday = day == now.Day;
+            bool isSelected = _selectedDate.HasValue && _selectedDate.Value.Date == date.Date;
             bool hasHoliday = _agenda.HolidaysByDate.TryGetValue(date, out var holidays) && holidays.Count > 0;
             bool hasMeeting = _agenda.EventsByDate.TryGetValue(date, out var meetings) && meetings.Count > 0;
 
             var cell = new Border
             {
                 CornerRadius = new CornerRadius(8),
-                Background = isToday ? p.AccentBrush : Brushes.Transparent,
-                Margin = new Thickness(1)
+                Background = isToday ? p.AccentBrush : (isSelected ? new SolidColorBrush(System.Windows.Media.Color.FromArgb(70, 255, 255, 255)) : Brushes.Transparent),
+                BorderBrush = isSelected && !isToday ? p.AccentBrush : Brushes.Transparent,
+                BorderThickness = new Thickness(1),
+                Margin = new Thickness(1),
+                Cursor = System.Windows.Input.Cursors.Hand
+            };
+            cell.MouseLeftButtonUp += (_, e) =>
+            {
+                e.Handled = true;
+                _selectedDate = isSelected ? null : date;
+                RefreshClockAndGrid(forceGrid: true);
+                RebuildAgenda();
             };
 
             if (hasHoliday || hasMeeting)
@@ -202,6 +214,51 @@ public class ClockCalendarWidget : DesktopWidgetWindow
     {
         _agendaPanel.Children.Clear();
         var p = ThemeManager.Current;
+
+        if (_selectedDate.HasValue)
+        {
+            DateTime d = _selectedDate.Value.Date;
+            _agendaPanel.Children.Add(new TextBlock
+            {
+                Text = $"{d:MMM d} • EVENTS & HOLIDAYS (click day again to reset)",
+                FontSize = 10,
+                FontWeight = FontWeights.Bold,
+                Foreground = p.AccentBrush,
+                Margin = new Thickness(0, 0, 0, 4)
+            });
+
+            var dayItems = new List<CalendarEventItem>();
+            if (_agenda.HolidaysByDate.TryGetValue(d, out var hols))
+                dayItems.AddRange(hols.Select(h => new CalendarEventItem { Title = h, StartLocal = d, IsAllDay = true, IsHoliday = true }));
+            if (_agenda.EventsByDate.TryGetValue(d, out var evs))
+                dayItems.AddRange(evs.OrderBy(x => x.StartLocal));
+
+            if (dayItems.Count == 0)
+            {
+                _agendaPanel.Children.Add(new TextBlock
+                {
+                    Text = $"No events or holidays on {d:MMM d}.",
+                    FontSize = 11,
+                    Foreground = p.TextSecondary
+                });
+                return;
+            }
+
+            foreach (var ev in dayItems.Take(5))
+            {
+                string when = ev.IsAllDay ? "All day" : ev.StartLocal.ToString("h:mm tt");
+                string prefix = ev.IsHoliday ? "🎉" : "📅";
+                _agendaPanel.Children.Add(new TextBlock
+                {
+                    Text = $"{prefix} {when} • {ev.Title}",
+                    FontSize = 11,
+                    Foreground = ev.IsHoliday ? new SolidColorBrush(System.Windows.Media.Color.FromRgb(255, 190, 80)) : p.TextPrimary,
+                    TextTrimming = TextTrimming.CharacterEllipsis,
+                    Margin = new Thickness(0, 1.5, 0, 1.5)
+                });
+            }
+            return;
+        }
 
         _agendaPanel.Children.Add(new TextBlock
         {
