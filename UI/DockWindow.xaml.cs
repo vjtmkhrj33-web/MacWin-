@@ -26,6 +26,9 @@ public partial class DockWindow : Window
     private readonly DispatcherTimer _refreshTimer;
     private readonly DispatcherTimer _autoHideTimer;
     private readonly DispatcherTimer _animTimer;
+    private readonly DispatcherTimer _hoverPreviewTimer;
+    private readonly WindowPreviewPopup _previewPopup;
+    private DockItemView? _hoveredItem;
     private double _mouseX = -1;
     private bool _isHovered;
     private bool _isHiddenByAutoHide;
@@ -35,6 +38,7 @@ public partial class DockWindow : Window
         public Border Container { get; init; } = null!;
         public Border IconBox { get; init; } = null!;
         public Border RunningIndicator { get; init; } = null!;
+        public ImageSource? IconImage { get; init; }
         public string Title { get; init; } = "";
         public string ExePath { get; init; } = "";
         public string Arguments { get; init; } = "";
@@ -51,6 +55,26 @@ public partial class DockWindow : Window
         InitializeComponent();
         _tracker = tracker;
         _openSettings = openSettings;
+
+        _previewPopup = new WindowPreviewPopup(
+            onSelectWindow: FocusWindow,
+            onCloseWindow: hwnd =>
+            {
+                Win32Interop.PostMessage(hwnd, Win32Interop.WM_CLOSE, IntPtr.Zero, IntPtr.Zero);
+                RebuildDockItems();
+            });
+
+        _hoverPreviewTimer = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(350) };
+        _hoverPreviewTimer.Tick += (_, _) =>
+        {
+            _hoverPreviewTimer.Stop();
+            if (_isHovered && _hoveredItem != null && !_hoveredItem.IsSystem && _hoveredItem.RunningWindows.Count > 0)
+            {
+                ShowItemPreview(_hoveredItem);
+            }
+        };
+
+        Closing += (_, _) => _previewPopup.Close();
 
         SourceInitialized += (_, _) =>
         {
@@ -145,12 +169,13 @@ public partial class DockWindow : Window
                 {
                     matched = w.AppUserModelId.Equals(pinnedAumid, StringComparison.OrdinalIgnoreCase);
                 }
-                else if (string.IsNullOrEmpty(pinnedAumid))
+                if (!matched && string.IsNullOrEmpty(w.AppUserModelId))
                 {
-                    matched = !w.Title.EndsWith(" - Google Chrome", StringComparison.OrdinalIgnoreCase) &&
-                              !w.Title.EndsWith(" - Microsoft Edge", StringComparison.OrdinalIgnoreCase) &&
-                              (w.Title.Equals(pinned.Name, StringComparison.OrdinalIgnoreCase) ||
-                               w.Title.EndsWith(" - " + pinned.Name, StringComparison.OrdinalIgnoreCase));
+                    matched = w.ProcessName.Equals(pinned.Name, StringComparison.OrdinalIgnoreCase) ||
+                              (!w.Title.EndsWith(" - Google Chrome", StringComparison.OrdinalIgnoreCase) &&
+                               !w.Title.EndsWith(" - Microsoft Edge", StringComparison.OrdinalIgnoreCase) &&
+                               (w.Title.Equals(pinned.Name, StringComparison.OrdinalIgnoreCase) ||
+                                w.Title.EndsWith(" - " + pinned.Name, StringComparison.OrdinalIgnoreCase)));
                 }
 
                 if (matched)
@@ -231,14 +256,21 @@ public partial class DockWindow : Window
         {
             var winList = grp.ToList();
             var first = winList[0];
-            var img = IconHelper.GetWindowIcon(first.Hwnd, first.ExecutablePath, first.AppUserModelId);
-            string launchOrAumid = !string.IsNullOrEmpty(first.AppUserModelId)
-                ? $"shell:AppsFolder\\{first.AppUserModelId}"
-                : first.ExecutablePath;
             string displayName = !string.IsNullOrEmpty(first.ProcessName) &&
                                  !first.ProcessName.Equals("ApplicationFrameHost", StringComparison.OrdinalIgnoreCase)
                 ? first.ProcessName
                 : first.Title;
+            if (displayName.EndsWith(".Root", StringComparison.OrdinalIgnoreCase))
+                displayName = displayName[..^5];
+
+            string resolvedAumid = !string.IsNullOrEmpty(first.AppUserModelId)
+                ? first.AppUserModelId
+                : InstalledAppsHelper.FindAumidByName(displayName);
+
+            var img = IconHelper.GetWindowIcon(first.Hwnd, first.ExecutablePath, resolvedAumid);
+            string launchOrAumid = !string.IsNullOrEmpty(resolvedAumid)
+                ? $"shell:AppsFolder\\{resolvedAumid}"
+                : first.ExecutablePath;
 
             AddDockItem(AppsPanel, displayName, launchOrAumid, "", img, null,
                 isPinned: false, isSystem: false, runningWindows: winList, baseSize: baseSize);
@@ -336,6 +368,7 @@ public partial class DockWindow : Window
             Container = container,
             IconBox = iconBox,
             RunningIndicator = indicator,
+            IconImage = iconImg,
             Title = title,
             ExePath = exePath,
             Arguments = args,
@@ -433,16 +466,29 @@ public partial class DockWindow : Window
         Win32Interop.SetForegroundWindow(hwnd);
     }
 
-    private static void OnItemClicked(DockItemView item)
+    private void ShowItemPreview(DockItemView item)
+    {
+        if (item.RunningWindows.Count == 0) return;
+        TooltipPill.Visibility = Visibility.Collapsed;
+        var pos = item.IconBox.PointToScreen(new Point(item.IconBox.ActualWidth / 2, 0));
+        var source = PresentationSource.FromVisual(this);
+        double dpiX = source?.CompositionTarget?.TransformToDevice.M11 ?? 1.0;
+        double dpiY = source?.CompositionTarget?.TransformToDevice.M22 ?? 1.0;
+        _previewPopup.ShowPreviews(item.RunningWindows, item.IconImage, new Point(pos.X / dpiX, pos.Y / dpiY));
+    }
+
+    private void OnItemClicked(DockItemView item)
     {
         if (item.CustomAction != null)
         {
+            _previewPopup.HidePopup();
             item.CustomAction();
             return;
         }
 
         if (item.RunningWindows.Count == 1)
         {
+            _previewPopup.HidePopup();
             IntPtr hwnd = item.RunningWindows[0].Hwnd;
             if (Win32Interop.GetForegroundWindow() == hwnd && !Win32Interop.IsIconic(hwnd))
                 Win32Interop.ShowWindow(hwnd, Win32Interop.SW_MINIMIZE);
@@ -451,21 +497,11 @@ public partial class DockWindow : Window
         }
         else if (item.RunningWindows.Count > 1)
         {
-            // Windows Taskbar-style window picker for multiple open windows (e.g. multiple Gmail accounts)
-            var picker = new ContextMenu();
-            foreach (var win in item.RunningWindows)
-            {
-                string label = win.Title.Length > 45 ? win.Title[..45] + "…" : win.Title;
-                var mi = new MenuItem { Header = label };
-                mi.Click += (_, _) => FocusWindow(win.Hwnd);
-                picker.Items.Add(mi);
-            }
-            picker.PlacementTarget = item.IconBox;
-            picker.Placement = System.Windows.Controls.Primitives.PlacementMode.Top;
-            picker.IsOpen = true;
+            ShowItemPreview(item);
         }
         else if (!string.IsNullOrEmpty(item.ExePath))
         {
+            _previewPopup.HidePopup();
             LaunchApp(item.ExePath, item.Arguments);
         }
     }
@@ -522,13 +558,28 @@ public partial class DockWindow : Window
 
         if (closest != null && closestDist < baseSize)
         {
-            TooltipText.Text = closest.Title;
-            TooltipPill.Visibility = Visibility.Visible;
-            var pos = closest.Container.TranslatePoint(new Point(closest.Container.ActualWidth / 2, 0), this);
-            TooltipPill.Margin = new Thickness(Math.Max(0, pos.X - TooltipPill.ActualWidth / 2 - 16), -30, 0, 0);
+            if (_hoveredItem != closest)
+            {
+                _hoveredItem = closest;
+                _hoverPreviewTimer.Stop();
+                if (!closest.IsSystem && closest.RunningWindows.Count > 0)
+                    _hoverPreviewTimer.Start();
+                else
+                    _previewPopup.HidePopup();
+            }
+
+            if (!_previewPopup.IsVisible)
+            {
+                TooltipText.Text = closest.Title;
+                TooltipPill.Visibility = Visibility.Visible;
+                var pos = closest.Container.TranslatePoint(new Point(closest.Container.ActualWidth / 2, 0), this);
+                TooltipPill.Margin = new Thickness(Math.Max(0, pos.X - TooltipPill.ActualWidth / 2 - 16), -30, 0, 0);
+            }
         }
         else
         {
+            _hoveredItem = null;
+            _hoverPreviewTimer.Stop();
             TooltipPill.Visibility = Visibility.Collapsed;
         }
     }
@@ -536,10 +587,20 @@ public partial class DockWindow : Window
     private void DockPill_MouseLeave(object sender, MouseEventArgs e)
     {
         _isHovered = false;
+        _hoveredItem = null;
+        _hoverPreviewTimer.Stop();
         TooltipPill.Visibility = Visibility.Collapsed;
         double baseSize = AppConfig.Current.DockIconSize;
         foreach (var item in _itemViews)
             item.TargetSize = baseSize;
+
+        // Hide preview popup only if cursor didn't move onto the popup itself
+        Dispatcher.BeginInvoke(async () =>
+        {
+            await Task.Delay(120);
+            if (!_isHovered && !_previewPopup.IsMouseOverPopup)
+                _previewPopup.HidePopup();
+        });
     }
 
     private void AnimateIcons()
@@ -617,7 +678,7 @@ public partial class DockWindow : Window
             double cursorY = pt.Y / dpiY;
             double screenH = SystemParameters.PrimaryScreenHeight;
 
-            bool nearBottom = cursorY >= screenH - 10 || _isHovered;
+            bool nearBottom = cursorY >= screenH - 10 || _isHovered || _previewPopup.IsMouseOverPopup;
             bool shouldHide = !nearBottom && IsAnyWindowOverlappingDock();
 
             if (_isHiddenByAutoHide && !shouldHide)

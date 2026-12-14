@@ -458,6 +458,8 @@ public class WindowTrackerService : IDisposable
                 }
 
                 string aumid = Win32Interop.GetWindowAppUserModelId(hwnd);
+                if (string.IsNullOrEmpty(aumid))
+                    aumid = Win32Interop.GetProcessAppUserModelId(pid);
 
                 result.Add(new RunningWindowInfo
                 {
