@@ -76,4 +76,36 @@ public static class InstalledAppsHelper
 
         return list.OrderBy(a => a.Name, StringComparer.OrdinalIgnoreCase).ToList();
     }
+
+    private static Dictionary<string, string>? _nameToAumid;
+
+    public static string FindAumidByName(string appName)
+    {
+        if (string.IsNullOrWhiteSpace(appName)) return "";
+        if (_nameToAumid == null)
+        {
+            _nameToAumid = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+            try
+            {
+                var pm = new PackageManager();
+                foreach (var pkg in pm.FindPackagesForUser(""))
+                {
+                    if (pkg.IsFramework || pkg.IsResourcePackage) continue;
+                    try
+                    {
+                        foreach (var entry in pkg.GetAppListEntriesAsync().AsTask().GetAwaiter().GetResult())
+                        {
+                            string name = entry.DisplayInfo.DisplayName;
+                            string aumid = entry.AppUserModelId;
+                            if (!string.IsNullOrWhiteSpace(name) && !string.IsNullOrWhiteSpace(aumid))
+                                _nameToAumid.TryAdd(name, aumid);
+                        }
+                    }
+                    catch { }
+                }
+            }
+            catch { }
+        }
+        return _nameToAumid.TryGetValue(appName, out var found) ? found : "";
+    }
 }

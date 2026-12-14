@@ -15,6 +15,7 @@ public class RunningWindowInfo
     public string Title { get; set; } = "";
     public string ProcessName { get; set; } = "";
     public string ExecutablePath { get; set; } = "";
+    public string AppUserModelId { get; set; } = "";
     public uint ProcessId { get; set; }
 }
 
@@ -114,8 +115,51 @@ public static class IconHelper
     [DllImport("user32.dll", SetLastError = true)]
     private static extern bool DestroyIcon(IntPtr hIcon);
 
-    public static ImageSource? GetWindowIcon(IntPtr hwnd, string exePath)
+    private static readonly Dictionary<string, string> AumidCache = new(StringComparer.OrdinalIgnoreCase);
+
+    public static string GetShortcutAppUserModelId(string lnkPath)
     {
+        if (string.IsNullOrWhiteSpace(lnkPath) || !lnkPath.EndsWith(".lnk", StringComparison.OrdinalIgnoreCase))
+            return "";
+        if (AumidCache.TryGetValue(lnkPath, out var cached))
+            return cached;
+
+        string aumid = "";
+        try
+        {
+            var link = (IShellLinkW)new ShellLink();
+            ((IPersistFile)link).Load(lnkPath, 0);
+            if (link is Win32Interop.IPropertyStore store)
+            {
+                var key = Win32Interop.PKEY_AppUserModel_ID;
+                if (store.GetValue(ref key, out var pv) == 0)
+                {
+                    try
+                    {
+                        if (pv.vt == 31 && pv.pwszVal != IntPtr.Zero)
+                            aumid = Marshal.PtrToStringUni(pv.pwszVal) ?? "";
+                    }
+                    finally
+                    {
+                        Win32Interop.PropVariantClear(ref pv);
+                    }
+                }
+            }
+        }
+        catch { }
+
+        AumidCache[lnkPath] = aumid;
+        return aumid;
+    }
+
+    public static ImageSource? GetWindowIcon(IntPtr hwnd, string exePath, string aumid = "")
+    {
+        if (!string.IsNullOrWhiteSpace(aumid))
+        {
+            var fromAumid = GetAppIcon($"shell:AppsFolder\\{aumid}");
+            if (fromAumid != null) return fromAumid;
+        }
+
         if (!string.IsNullOrWhiteSpace(exePath))
         {
             var fromExe = GetAppIcon(exePath);
@@ -173,7 +217,11 @@ public static class IconHelper
                 SHCreateItemFromParsingName(exePath, IntPtr.Zero, typeof(IShellItemImageFactory).GUID, out var factory);
                 if (factory != null)
                 {
-                    int hr = factory.GetImage(new SIZE { cx = 64, cy = 64 }, 0x0, out IntPtr hBmp);
+                    // Try SIIGBF_ICONONLY (0x04) first, then default (0x00)
+                    int hr = factory.GetImage(new SIZE { cx = 64, cy = 64 }, 0x04, out IntPtr hBmp);
+                    if (hr != 0 || hBmp == IntPtr.Zero)
+                        hr = factory.GetImage(new SIZE { cx = 64, cy = 64 }, 0x00, out hBmp);
+
                     if (hr == 0 && hBmp != IntPtr.Zero)
                     {
                         try
@@ -409,12 +457,15 @@ public class WindowTrackerService : IDisposable
                     try { exe = proc.MainModule?.FileName ?? ""; } catch { }
                 }
 
+                string aumid = Win32Interop.GetWindowAppUserModelId(hwnd);
+
                 result.Add(new RunningWindowInfo
                 {
                     Hwnd = hwnd,
                     Title = title,
                     ProcessName = proc.ProcessName,
                     ExecutablePath = exe,
+                    AppUserModelId = aumid,
                     ProcessId = pid
                 });
             }

@@ -34,13 +34,13 @@ public partial class DockWindow : Window
     {
         public Border Container { get; init; } = null!;
         public Border IconBox { get; init; } = null!;
-        public Ellipse RunningDot { get; init; } = null!;
+        public Border RunningIndicator { get; init; } = null!;
         public string Title { get; init; } = "";
         public string ExePath { get; init; } = "";
         public string Arguments { get; init; } = "";
         public bool IsPinned { get; init; }
         public bool IsSystem { get; init; }
-        public IntPtr RunningHwnd { get; set; }
+        public List<RunningWindowInfo> RunningWindows { get; init; } = new();
         public double CurrentSize { get; set; }
         public double TargetSize { get; set; }
         public Action? CustomAction { get; init; }
@@ -105,35 +105,63 @@ public partial class DockWindow : Window
         _itemViews.Clear();
 
         var handledHwnds = new HashSet<IntPtr>();
+        var matchedByIndex = new Dictionary<int, List<RunningWindowInfo>>();
+        var resolvedAumidByIndex = new Dictionary<int, string>();
 
-        // Pass 1: Match specific shortcuts / PWAs / Store apps by window title FIRST
-        // so Chrome/Edge PWAs (e.g. Gmail, ChatGPT) claim their own window before Chrome.exe does
-        var matchedHwndsByIndex = new Dictionary<int, IntPtr>();
+        static string ResolvePinnedAumid(PinnedAppConfig pinned)
+        {
+            if (pinned.ExecutablePath.StartsWith("shell:AppsFolder\\", StringComparison.OrdinalIgnoreCase))
+                return pinned.ExecutablePath["shell:AppsFolder\\".Length..];
+            if (pinned.ExecutablePath.EndsWith(".lnk", StringComparison.OrdinalIgnoreCase))
+            {
+                var fromLnk = IconHelper.GetShortcutAppUserModelId(pinned.ExecutablePath);
+                if (!string.IsNullOrEmpty(fromLnk)) return fromLnk;
+            }
+            return InstalledAppsHelper.FindAumidByName(pinned.Name);
+        }
+
+        // Pass 1: Match specific AUMIDs / Store apps / PWAs FIRST and claim ALL their windows (e.g. multiple Gmail accounts)
         for (int i = 0; i < cfg.PinnedApps.Count; i++)
         {
             var pinned = cfg.PinnedApps[i];
             if (pinned.IsSeparator || pinned.ExecutablePath == "__SEPARATOR__") continue;
 
-            bool isStoreApp = pinned.ExecutablePath.StartsWith("shell:AppsFolder\\", StringComparison.OrdinalIgnoreCase);
-            bool isShortcut = pinned.ExecutablePath.EndsWith(".lnk", StringComparison.OrdinalIgnoreCase) ||
-                              pinned.ExecutablePath.Contains("chrome_proxy", StringComparison.OrdinalIgnoreCase) ||
-                              pinned.ExecutablePath.Contains("msedge_proxy", StringComparison.OrdinalIgnoreCase);
+            string pinnedAumid = ResolvePinnedAumid(pinned);
+            resolvedAumidByIndex[i] = pinnedAumid;
 
-            if (!isStoreApp && !isShortcut) continue;
+            bool isStoreOrShortcut = !string.IsNullOrEmpty(pinnedAumid) ||
+                                     pinned.ExecutablePath.StartsWith("shell:AppsFolder\\", StringComparison.OrdinalIgnoreCase) ||
+                                     pinned.ExecutablePath.EndsWith(".lnk", StringComparison.OrdinalIgnoreCase);
 
-            var match = running.FirstOrDefault(w =>
-                !handledHwnds.Contains(w.Hwnd) &&
-                !w.Title.EndsWith(" - Google Chrome", StringComparison.OrdinalIgnoreCase) &&
-                !w.Title.EndsWith(" - Microsoft Edge", StringComparison.OrdinalIgnoreCase) &&
-                (w.Title.Equals(pinned.Name, StringComparison.OrdinalIgnoreCase) ||
-                 w.Title.Contains(pinned.Name, StringComparison.OrdinalIgnoreCase) ||
-                 w.ProcessName.Equals(pinned.Name, StringComparison.OrdinalIgnoreCase)));
+            if (!isStoreOrShortcut) continue;
 
-            if (match != null)
+            var matches = new List<RunningWindowInfo>();
+            foreach (var w in running)
             {
-                handledHwnds.Add(match.Hwnd);
-                matchedHwndsByIndex[i] = match.Hwnd;
+                if (handledHwnds.Contains(w.Hwnd)) continue;
+
+                bool matched = false;
+                if (!string.IsNullOrEmpty(pinnedAumid) && !string.IsNullOrEmpty(w.AppUserModelId))
+                {
+                    matched = w.AppUserModelId.Equals(pinnedAumid, StringComparison.OrdinalIgnoreCase);
+                }
+                else if (string.IsNullOrEmpty(pinnedAumid))
+                {
+                    matched = !w.Title.EndsWith(" - Google Chrome", StringComparison.OrdinalIgnoreCase) &&
+                              !w.Title.EndsWith(" - Microsoft Edge", StringComparison.OrdinalIgnoreCase) &&
+                              (w.Title.Equals(pinned.Name, StringComparison.OrdinalIgnoreCase) ||
+                               w.Title.EndsWith(" - " + pinned.Name, StringComparison.OrdinalIgnoreCase));
+                }
+
+                if (matched)
+                {
+                    handledHwnds.Add(w.Hwnd);
+                    matches.Add(w);
+                }
             }
+
+            if (matches.Count > 0)
+                matchedByIndex[i] = matches;
         }
 
         // Pass 2: Match remaining regular .exe pinned apps & render all pinned items in order
@@ -154,42 +182,66 @@ public partial class DockWindow : Window
                 continue;
             }
 
-            if (!matchedHwndsByIndex.TryGetValue(i, out IntPtr matchedHwnd))
+            if (!matchedByIndex.TryGetValue(i, out var matches))
             {
-                bool isStoreApp = pinned.ExecutablePath.StartsWith("shell:AppsFolder\\", StringComparison.OrdinalIgnoreCase);
-                if (!isStoreApp)
+                matches = new List<RunningWindowInfo>();
+                string pinnedExeName = System.IO.Path.GetFileNameWithoutExtension(pinned.ExecutablePath);
+                foreach (var w in running)
                 {
-                    string pinnedExeName = System.IO.Path.GetFileNameWithoutExtension(pinned.ExecutablePath);
-                    var match = running.FirstOrDefault(w =>
-                        !handledHwnds.Contains(w.Hwnd) &&
-                        ((!string.IsNullOrEmpty(w.ExecutablePath) &&
-                          w.ExecutablePath.Equals(pinned.ExecutablePath, StringComparison.OrdinalIgnoreCase)) ||
-                         w.ProcessName.Equals(pinnedExeName, StringComparison.OrdinalIgnoreCase)));
+                    if (handledHwnds.Contains(w.Hwnd)) continue;
+                    // Never absorb Chrome/Edge PWA windows into generic Chrome/Edge icon
+                    if (w.AppUserModelId.Contains("_crx_", StringComparison.OrdinalIgnoreCase)) continue;
 
-                    if (match != null)
+                    bool exeMatch = (!string.IsNullOrEmpty(w.ExecutablePath) &&
+                                     w.ExecutablePath.Equals(pinned.ExecutablePath, StringComparison.OrdinalIgnoreCase)) ||
+                                    w.ProcessName.Equals(pinnedExeName, StringComparison.OrdinalIgnoreCase);
+
+                    if (exeMatch)
                     {
-                        handledHwnds.Add(match.Hwnd);
-                        matchedHwnd = match.Hwnd;
+                        handledHwnds.Add(w.Hwnd);
+                        matches.Add(w);
                     }
                 }
             }
 
+            string aumid = resolvedAumidByIndex.TryGetValue(i, out var a) ? a : "";
             var img = IconHelper.GetAppIcon(pinned.ExecutablePath);
-            AddDockItem(AppsPanel, pinned.Name, pinned.ExecutablePath, pinned.Arguments, img, null,
-                isPinned: true, isSystem: false, runningHwnd: matchedHwnd, baseSize: baseSize);
+            if (img == null && !string.IsNullOrEmpty(aumid))
+                img = IconHelper.GetAppIcon($"shell:AppsFolder\\{aumid}");
+            if (img == null && matches.Count > 0)
+                img = IconHelper.GetWindowIcon(matches[0].Hwnd, matches[0].ExecutablePath, matches[0].AppUserModelId);
+
+            string launchPath = !File.Exists(pinned.ExecutablePath) && !string.IsNullOrEmpty(aumid)
+                ? $"shell:AppsFolder\\{aumid}"
+                : pinned.ExecutablePath;
+
+            AddDockItem(AppsPanel, pinned.Name, launchPath, pinned.Arguments, img, null,
+                isPinned: true, isSystem: false, runningWindows: matches, baseSize: baseSize);
         }
 
-        // 2. Unpinned running apps (grouped by executable path or process name)
+        // Pass 3: Unpinned running apps (grouped by AUMID first, then ExecutablePath, then ProcessName)
         var unpinnedGroups = running
             .Where(w => !handledHwnds.Contains(w.Hwnd))
-            .GroupBy(w => string.IsNullOrEmpty(w.ExecutablePath) ? w.ProcessName : w.ExecutablePath, StringComparer.OrdinalIgnoreCase);
+            .GroupBy(w => !string.IsNullOrEmpty(w.AppUserModelId)
+                ? w.AppUserModelId
+                : (!string.IsNullOrEmpty(w.ExecutablePath) ? w.ExecutablePath : w.ProcessName),
+                StringComparer.OrdinalIgnoreCase);
 
         foreach (var grp in unpinnedGroups)
         {
-            var first = grp.First();
-            var img = IconHelper.GetWindowIcon(first.Hwnd, first.ExecutablePath);
-            AddDockItem(AppsPanel, first.ProcessName, first.ExecutablePath, "", img, null,
-                isPinned: false, isSystem: false, runningHwnd: first.Hwnd, baseSize: baseSize);
+            var winList = grp.ToList();
+            var first = winList[0];
+            var img = IconHelper.GetWindowIcon(first.Hwnd, first.ExecutablePath, first.AppUserModelId);
+            string launchOrAumid = !string.IsNullOrEmpty(first.AppUserModelId)
+                ? $"shell:AppsFolder\\{first.AppUserModelId}"
+                : first.ExecutablePath;
+            string displayName = !string.IsNullOrEmpty(first.ProcessName) &&
+                                 !first.ProcessName.Equals("ApplicationFrameHost", StringComparison.OrdinalIgnoreCase)
+                ? first.ProcessName
+                : first.Title;
+
+            AddDockItem(AppsPanel, displayName, launchOrAumid, "", img, null,
+                isPinned: false, isSystem: false, runningWindows: winList, baseSize: baseSize);
         }
 
         // 3. System items (Search, Task View, Recycle Bin, Settings)
@@ -212,14 +264,14 @@ public partial class DockWindow : Window
             VerticalAlignment = VerticalAlignment.Center
         };
         AddDockItem(SystemPanel, title, "", "", null, tb,
-            isPinned: true, isSystem: true, runningHwnd: IntPtr.Zero, baseSize: baseSize,
+            isPinned: true, isSystem: true, runningWindows: new List<RunningWindowInfo>(), baseSize: baseSize,
             customAction: action, badgeHex: bgHex);
     }
 
     private void AddDockItem(
         StackPanel targetPanel, string title, string exePath, string args,
         ImageSource? iconImg, UIElement? fallbackContent,
-        bool isPinned, bool isSystem, IntPtr runningHwnd, double baseSize,
+        bool isPinned, bool isSystem, List<RunningWindowInfo> runningWindows, double baseSize,
         Action? customAction = null, string? badgeHex = null)
     {
         var container = new Border
@@ -265,30 +317,31 @@ public partial class DockWindow : Window
             };
         }
 
-        var dot = new Ellipse
+        var indicator = new Border
         {
-            Width = 5,
-            Height = 5,
+            Width = runningWindows.Count > 1 ? 14 : 5,
+            Height = 4,
+            CornerRadius = new CornerRadius(2),
             Margin = new Thickness(0, 4, 0, 0),
-            Fill = ThemeManager.Current.AccentBrush,
-            Visibility = runningHwnd != IntPtr.Zero ? Visibility.Visible : Visibility.Hidden
+            Background = ThemeManager.Current.AccentBrush,
+            Visibility = runningWindows.Count > 0 ? Visibility.Visible : Visibility.Hidden
         };
 
         stack.Children.Add(iconBox);
-        stack.Children.Add(dot);
+        stack.Children.Add(indicator);
         container.Child = stack;
 
         var item = new DockItemView
         {
             Container = container,
             IconBox = iconBox,
-            RunningDot = dot,
+            RunningIndicator = indicator,
             Title = title,
             ExePath = exePath,
             Arguments = args,
             IsPinned = isPinned,
             IsSystem = isSystem,
-            RunningHwnd = runningHwnd,
+            RunningWindows = runningWindows,
             CurrentSize = baseSize,
             TargetSize = baseSize,
             CustomAction = customAction
@@ -308,13 +361,21 @@ public partial class DockWindow : Window
     {
         var menu = new ContextMenu();
 
-        var openMi = new MenuItem { Header = item.RunningHwnd != IntPtr.Zero ? $"Focus {item.Title}" : $"Open {item.Title}" };
-        openMi.Click += (_, _) => OnItemClicked(item);
-        menu.Items.Add(openMi);
-
-        if (item.RunningHwnd != IntPtr.Zero && !string.IsNullOrEmpty(item.ExePath))
+        if (item.RunningWindows.Count > 0)
         {
-            var newMi = new MenuItem { Header = "New Window" };
+            foreach (var win in item.RunningWindows)
+            {
+                string label = win.Title.Length > 40 ? win.Title[..40] + "…" : win.Title;
+                var wMi = new MenuItem { Header = $"Switch to: {label}" };
+                wMi.Click += (_, _) => FocusWindow(win.Hwnd);
+                menu.Items.Add(wMi);
+            }
+            menu.Items.Add(new Separator());
+        }
+
+        if (!string.IsNullOrEmpty(item.ExePath))
+        {
+            var newMi = new MenuItem { Header = item.RunningWindows.Count > 0 ? "New Window" : $"Open {item.Title}" };
             newMi.Click += (_, _) => LaunchApp(item.ExePath, item.Arguments);
             menu.Items.Add(newMi);
         }
@@ -327,7 +388,8 @@ public partial class DockWindow : Window
             unpinMi.Click += (_, _) =>
             {
                 AppConfig.Current.PinnedApps.RemoveAll(p =>
-                    p.ExecutablePath.Equals(item.ExePath, StringComparison.OrdinalIgnoreCase));
+                    p.ExecutablePath.Equals(item.ExePath, StringComparison.OrdinalIgnoreCase) ||
+                    p.Name.Equals(item.Title, StringComparison.OrdinalIgnoreCase));
                 AppConfig.Current.Save();
                 RebuildDockItems();
             };
@@ -349,18 +411,26 @@ public partial class DockWindow : Window
             menu.Items.Add(pinMi);
         }
 
-        if (item.RunningHwnd != IntPtr.Zero)
+        if (item.RunningWindows.Count > 0)
         {
-            var closeMi = new MenuItem { Header = "Close Window" };
+            var closeMi = new MenuItem { Header = item.RunningWindows.Count > 1 ? "Close All Windows" : "Close Window" };
             closeMi.Click += (_, _) =>
             {
-                Win32Interop.PostMessage(item.RunningHwnd, Win32Interop.WM_CLOSE, IntPtr.Zero, IntPtr.Zero);
+                foreach (var win in item.RunningWindows)
+                    Win32Interop.PostMessage(win.Hwnd, Win32Interop.WM_CLOSE, IntPtr.Zero, IntPtr.Zero);
                 RebuildDockItems();
             };
             menu.Items.Add(closeMi);
         }
 
         return menu;
+    }
+
+    private static void FocusWindow(IntPtr hwnd)
+    {
+        if (Win32Interop.IsIconic(hwnd))
+            Win32Interop.ShowWindow(hwnd, Win32Interop.SW_RESTORE);
+        Win32Interop.SetForegroundWindow(hwnd);
     }
 
     private static void OnItemClicked(DockItemView item)
@@ -371,11 +441,28 @@ public partial class DockWindow : Window
             return;
         }
 
-        if (item.RunningHwnd != IntPtr.Zero)
+        if (item.RunningWindows.Count == 1)
         {
-            if (Win32Interop.IsIconic(item.RunningHwnd))
-                Win32Interop.ShowWindow(item.RunningHwnd, Win32Interop.SW_RESTORE);
-            Win32Interop.SetForegroundWindow(item.RunningHwnd);
+            IntPtr hwnd = item.RunningWindows[0].Hwnd;
+            if (Win32Interop.GetForegroundWindow() == hwnd && !Win32Interop.IsIconic(hwnd))
+                Win32Interop.ShowWindow(hwnd, Win32Interop.SW_MINIMIZE);
+            else
+                FocusWindow(hwnd);
+        }
+        else if (item.RunningWindows.Count > 1)
+        {
+            // Windows Taskbar-style window picker for multiple open windows (e.g. multiple Gmail accounts)
+            var picker = new ContextMenu();
+            foreach (var win in item.RunningWindows)
+            {
+                string label = win.Title.Length > 45 ? win.Title[..45] + "…" : win.Title;
+                var mi = new MenuItem { Header = label };
+                mi.Click += (_, _) => FocusWindow(win.Hwnd);
+                picker.Items.Add(mi);
+            }
+            picker.PlacementTarget = item.IconBox;
+            picker.Placement = System.Windows.Controls.Primitives.PlacementMode.Top;
+            picker.IsOpen = true;
         }
         else if (!string.IsNullOrEmpty(item.ExePath))
         {
