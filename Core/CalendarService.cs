@@ -249,10 +249,10 @@ public class CalendarService
                     rrule = valPart.Trim();
                     break;
                 case "DTSTART":
-                    (start, isAllDay) = ParseIcsDateTime(valPart);
+                    (start, isAllDay) = ParseIcsDateTime(valPart, ExtractTzid(propPart));
                     break;
                 case "DTEND":
-                    (end, _) = ParseIcsDateTime(valPart);
+                    (end, _) = ParseIcsDateTime(valPart, ExtractTzid(propPart));
                     break;
             }
         }
@@ -318,7 +318,17 @@ public class CalendarService
         }
     }
 
-    private static (DateTime Dt, bool AllDay) ParseIcsDateTime(string val)
+    private static string ExtractTzid(string propPart)
+    {
+        foreach (var seg in propPart.Split(';'))
+        {
+            if (seg.StartsWith("TZID=", StringComparison.OrdinalIgnoreCase))
+                return seg[5..].Trim('"');
+        }
+        return "";
+    }
+
+    private static (DateTime Dt, bool AllDay) ParseIcsDateTime(string val, string tzid = "")
     {
         val = val.Trim();
         if (val.Length == 8 && DateTime.TryParseExact(val, "yyyyMMdd", CultureInfo.InvariantCulture, DateTimeStyles.None, out var dOnly))
@@ -327,8 +337,25 @@ public class CalendarService
         if (val.EndsWith('Z') && DateTime.TryParseExact(val, "yyyyMMdd'T'HHmmss'Z'", CultureInfo.InvariantCulture, DateTimeStyles.AssumeUniversal | DateTimeStyles.AdjustToUniversal, out var utcDt))
             return (utcDt.ToLocalTime(), false);
 
-        if (DateTime.TryParseExact(val, "yyyyMMdd'T'HHmmss", CultureInfo.InvariantCulture, DateTimeStyles.None, out var localDt))
-            return (localDt, false);
+        if (DateTime.TryParseExact(val, "yyyyMMdd'T'HHmmss", CultureInfo.InvariantCulture, DateTimeStyles.None, out var parsed))
+        {
+            if (!string.IsNullOrWhiteSpace(tzid))
+            {
+                try
+                {
+                    TimeZoneInfo? tz = null;
+                    if (TimeZoneInfo.TryConvertIanaIdToWindowsId(tzid, out var winId))
+                        tz = TimeZoneInfo.FindSystemTimeZoneById(winId);
+                    else
+                        tz = TimeZoneInfo.FindSystemTimeZoneById(tzid);
+
+                    if (tz != null)
+                        return (TimeZoneInfo.ConvertTime(parsed, tz, TimeZoneInfo.Local), false);
+                }
+                catch { }
+            }
+            return (parsed, false);
+        }
 
         return (DateTime.MinValue, false);
     }

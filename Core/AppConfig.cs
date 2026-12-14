@@ -67,6 +67,8 @@ public class AppConfig
     public bool WidgetsLocked { get; set; } = false;
     public string WeatherCity { get; set; } = "Auto";
     public string HolidayCountryCode { get; set; } = "IN";
+    public string WorldClockTimeZoneId { get; set; } = "Eastern Standard Time";
+    public string WorldClockLabel { get; set; } = "New York";
     public List<string> GoogleCalendarIcsUrls { get; set; } = new();
     public List<LocalCalendarEventConfig> LocalEvents { get; set; } = new();
     public Dictionary<string, WidgetPlacement> Widgets { get; set; } = GetDefaultWidgets();

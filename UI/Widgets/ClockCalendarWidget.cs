@@ -17,6 +17,7 @@ public class ClockCalendarWidget : DesktopWidgetWindow
     private readonly CalendarService _calendarService;
     private readonly TextBlock _timeText;
     private readonly TextBlock _dateText;
+    private readonly Button _worldClockBtn;
     private readonly TextBlock _monthText;
     private readonly Button _refreshBtn;
     private readonly Button _prevMonthBtn;
@@ -30,7 +31,7 @@ public class ClockCalendarWidget : DesktopWidgetWindow
     private int _lastDay = -1;
 
     public ClockCalendarWidget(CalendarService calendarService, Action openSettings, Action<string> onHide)
-        : base("ClockCalendar", 280, 356, openSettings, onHide)
+        : base("ClockCalendar", 284, 376, openSettings, onHide)
     {
         _calendarService = calendarService;
 
@@ -53,9 +54,23 @@ public class ClockCalendarWidget : DesktopWidgetWindow
         topRow.Children.Add(_timeText);
         topRow.Children.Add(_refreshBtn);
 
-        _dateText = new TextBlock { FontSize = 12, Margin = new Thickness(0, -2, 0, 4) };
+        _dateText = new TextBlock { FontSize = 12, Margin = new Thickness(0, -2, 0, 2) };
 
-        // Month navigation row: < DECEMBER 2026 > Today
+        _worldClockBtn = new Button
+        {
+            Content = "🌍 New York: --:--",
+            FontSize = 11.5,
+            Padding = new Thickness(6, 2, 6, 2),
+            Margin = new Thickness(-6, 0, 0, 4),
+            HorizontalAlignment = System.Windows.HorizontalAlignment.Left,
+            Background = new SolidColorBrush(System.Windows.Media.Color.FromArgb(24, 255, 255, 255)),
+            BorderThickness = new Thickness(0),
+            Cursor = System.Windows.Input.Cursors.Hand,
+            ToolTip = "Click to change World Clock region"
+        };
+        _worldClockBtn.Click += (_, e) => { e.Handled = true; OpenRegionPicker(); };
+
+        // Month navigation row: < DECEMBER 2026 > Today (Month name appears ONCE)
         var monthRow = new Grid { Margin = new Thickness(0, 4, 0, 2) };
         monthRow.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
         monthRow.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
@@ -85,6 +100,7 @@ public class ClockCalendarWidget : DesktopWidgetWindow
 
         header.Children.Add(topRow);
         header.Children.Add(_dateText);
+        header.Children.Add(_worldClockBtn);
         header.Children.Add(monthRow);
 
         _calGrid = new UniformGrid { Columns = 7, Rows = 7, Height = 136 };
@@ -136,6 +152,7 @@ public class ClockCalendarWidget : DesktopWidgetWindow
         var p = ThemeManager.Current;
         _timeText.Foreground = p.TextPrimary;
         _dateText.Foreground = p.TextSecondary;
+        _worldClockBtn.Foreground = p.TextPrimary;
         _monthText.Foreground = p.AccentBrush;
         _refreshBtn.Foreground = p.TextSecondary;
         _prevMonthBtn.Foreground = p.TextSecondary;
@@ -154,11 +171,28 @@ public class ClockCalendarWidget : DesktopWidgetWindow
         RebuildAgenda();
     }
 
+    private static DateTime ConvertToWorldClock(DateTime localDt)
+    {
+        try
+        {
+            var tz = TimeZoneInfo.FindSystemTimeZoneById(AppConfig.Current.WorldClockTimeZoneId);
+            return TimeZoneInfo.ConvertTime(localDt, TimeZoneInfo.Local, tz);
+        }
+        catch
+        {
+            return localDt;
+        }
+    }
+
     private void RefreshClockAndGrid(bool forceGrid)
     {
         var now = DateTime.Now;
         _timeText.Text = now.ToString("h:mm tt");
-        _dateText.Text = now.ToString("dddd, MMMM d");
+        _dateText.Text = now.ToString("dddd");
+
+        var worldNow = ConvertToWorldClock(now);
+        string dayDiff = worldNow.Date == now.Date ? "" : (worldNow.Date < now.Date ? " (Prev day)" : " (Next day)");
+        _worldClockBtn.Content = $"🌍 {AppConfig.Current.WorldClockLabel}: {worldNow:h:mm tt}{dayDiff}";
 
         if (!forceGrid && _lastDay == now.Day) return;
         _lastDay = now.Day;
@@ -205,7 +239,8 @@ public class ClockCalendarWidget : DesktopWidgetWindow
                 Cursor = System.Windows.Input.Cursors.Hand
             };
 
-            cell.MouseLeftButtonUp += (_, e) =>
+            // Use MouseLeftButtonDown with Handled=true so DesktopWidgetWindow.DragMove() never swallows date clicks!
+            cell.MouseLeftButtonDown += (_, e) =>
             {
                 e.Handled = true;
                 _selectedDate = isSelected ? null : date;
@@ -260,7 +295,6 @@ public class ClockCalendarWidget : DesktopWidgetWindow
 
         DateTime targetDate = _selectedDate?.Date ?? DateTime.Now.Date;
 
-        // Agenda header row with "+ Schedule" action
         var headerRow = new Grid { Margin = new Thickness(0, 0, 0, 4) };
         headerRow.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
         headerRow.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
@@ -353,13 +387,111 @@ public class ClockCalendarWidget : DesktopWidgetWindow
         });
     }
 
+    private void OpenRegionPicker()
+    {
+        var dlg = new Window
+        {
+            Title = "Select World Clock Region",
+            Width = 380,
+            Height = 420,
+            WindowStartupLocation = WindowStartupLocation.CenterScreen,
+            Background = new SolidColorBrush(System.Windows.Media.Color.FromRgb(28, 28, 34)),
+            Foreground = Brushes.White,
+            ResizeMode = ResizeMode.NoResize
+        };
+
+        var root = new DockPanel { Margin = new Thickness(14) };
+
+        var searchBox = new TextBox
+        {
+            Padding = new Thickness(8, 5, 8, 5),
+            Margin = new Thickness(0, 0, 0, 8),
+            Background = new SolidColorBrush(System.Windows.Media.Color.FromRgb(22, 22, 26)),
+            Foreground = Brushes.White,
+            BorderBrush = Brushes.Gray
+        };
+        DockPanel.SetDock(searchBox, Dock.Top);
+        root.Children.Add(searchBox);
+
+        var presets = new (string Label, string TzId)[]
+        {
+            ("New York", "Eastern Standard Time"),
+            ("San Francisco", "Pacific Standard Time"),
+            ("London", "GMT Standard Time"),
+            ("Frankfurt / Paris", "W. Europe Standard Time"),
+            ("Dubai", "Arabian Standard Time"),
+            ("Singapore", "Singapore Standard Time"),
+            ("Tokyo", "Tokyo Standard Time"),
+            ("Sydney", "AUS Eastern Standard Time")
+        };
+
+        var listPanel = new StackPanel { Orientation = System.Windows.Controls.Orientation.Vertical };
+        var scroll = new ScrollViewer { VerticalScrollBarVisibility = ScrollBarVisibility.Auto, Content = listPanel };
+        root.Children.Add(scroll);
+
+        void Populate(string filter)
+        {
+            listPanel.Children.Clear();
+            var allTzs = TimeZoneInfo.GetSystemTimeZones();
+
+            IEnumerable<(string Label, TimeZoneInfo Tz)> items;
+            if (string.IsNullOrWhiteSpace(filter))
+            {
+                items = presets.Select(pr =>
+                {
+                    try { return (pr.Label, TimeZoneInfo.FindSystemTimeZoneById(pr.TzId)); }
+                    catch { return (pr.Label, TimeZoneInfo.Utc); }
+                });
+            }
+            else
+            {
+                items = allTzs
+                    .Where(t => t.DisplayName.Contains(filter, StringComparison.OrdinalIgnoreCase) ||
+                                t.Id.Contains(filter, StringComparison.OrdinalIgnoreCase))
+                    .Take(30)
+                    .Select(t => (t.DisplayName, t));
+            }
+
+            foreach (var (label, tz) in items)
+            {
+                var tzNow = TimeZoneInfo.ConvertTime(DateTime.Now, TimeZoneInfo.Local, tz);
+                var btn = new Button
+                {
+                    Content = $"{label}   —   {tzNow:h:mm tt (ddd)}",
+                    HorizontalContentAlignment = System.Windows.HorizontalAlignment.Left,
+                    Padding = new Thickness(10, 7, 10, 7),
+                    Margin = new Thickness(0, 2, 0, 2),
+                    Background = new SolidColorBrush(System.Windows.Media.Color.FromRgb(42, 42, 50)),
+                    Foreground = Brushes.White,
+                    BorderThickness = new Thickness(0),
+                    Cursor = System.Windows.Input.Cursors.Hand
+                };
+                btn.Click += (_, _) =>
+                {
+                    AppConfig.Current.WorldClockTimeZoneId = tz.Id;
+                    AppConfig.Current.WorldClockLabel = label.Length > 20 ? tz.StandardName : label;
+                    AppConfig.Current.Save();
+                    RefreshClockAndGrid(forceGrid: false);
+                    dlg.Close();
+                };
+                listPanel.Children.Add(btn);
+            }
+        }
+
+        searchBox.TextChanged += (_, _) => Populate(searchBox.Text);
+        Populate("");
+
+        dlg.Content = root;
+        dlg.ShowDialog();
+    }
+
     private void OpenQuickScheduleDialog(DateTime date)
     {
         var dlg = new Window
         {
             Title = $"Schedule Event — {date:ddd, MMM d, yyyy}",
-            Width = 360,
-            Height = 230,
+            Width = 380,
+            Height = 260,
             WindowStartupLocation = WindowStartupLocation.CenterScreen,
             Background = new SolidColorBrush(System.Windows.Media.Color.FromRgb(28, 28, 34)),
             Foreground = Brushes.White,
@@ -371,11 +503,23 @@ public class ClockCalendarWidget : DesktopWidgetWindow
         var titleBox = new TextBox { Padding = new Thickness(6, 4, 6, 4), Background = new SolidColorBrush(System.Windows.Media.Color.FromRgb(22, 22, 26)), Foreground = Brushes.White, BorderBrush = Brushes.Gray };
         panel.Children.Add(titleBox);
 
-        panel.Children.Add(new TextBlock { Text = "Time (24h HH:mm, e.g. 14:30):", FontSize = 12, Margin = new Thickness(0, 10, 0, 4) });
+        panel.Children.Add(new TextBlock { Text = "Local Time (24h HH:mm, e.g. 14:30):", FontSize = 12, Margin = new Thickness(0, 10, 0, 4) });
         var timeBox = new TextBox { Text = "10:00", Padding = new Thickness(6, 4, 6, 4), Width = 90, HorizontalAlignment = System.Windows.HorizontalAlignment.Left, Background = new SolidColorBrush(System.Windows.Media.Color.FromRgb(22, 22, 26)), Foreground = Brushes.White, BorderBrush = Brushes.Gray };
         panel.Children.Add(timeBox);
 
-        var btns = new StackPanel { Orientation = System.Windows.Controls.Orientation.Horizontal, HorizontalAlignment = System.Windows.HorizontalAlignment.Right, Margin = new Thickness(0, 16, 0, 0) };
+        var worldPreview = new TextBlock { FontSize = 11.5, Foreground = ThemeManager.Current.AccentBrush, Margin = new Thickness(0, 8, 0, 0) };
+        void UpdateWorldPreview()
+        {
+            TimeSpan.TryParse(timeBox.Text.Trim(), out var ts);
+            var localDt = date.Date.Add(ts);
+            var worldDt = ConvertToWorldClock(localDt);
+            worldPreview.Text = $"🌍 {AppConfig.Current.WorldClockLabel}: {worldDt:h:mm tt (ddd, MMM d)}";
+        }
+        timeBox.TextChanged += (_, _) => UpdateWorldPreview();
+        UpdateWorldPreview();
+        panel.Children.Add(worldPreview);
+
+        var btns = new StackPanel { Orientation = System.Windows.Controls.Orientation.Horizontal, HorizontalAlignment = System.Windows.HorizontalAlignment.Right, Margin = new Thickness(0, 14, 0, 0) };
         var gcalBtn = new Button
         {
             Content = "Open in Google Calendar ↗",
